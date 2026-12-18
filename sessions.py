@@ -167,7 +167,7 @@ def _platform_screens(args):
     import linux_screens
 
     screens = linux_screens.MutterScreens(linux_screens.MutterMonitors(), linux_screens.RealLayout(),
-                                         linux_screens.Flicker())
+                                         linux_screens.Flicker(), linux_screens.MutterDisplay())
     return (screens, lambda names: linux_screens.open_sources(screens, names, args.quality),
             lambda: False)
 

@@ -1,7 +1,11 @@
 """MutterScreens: one virtual monitor per device, kept while its device stays."""
 
+import os
+import tempfile
 import unittest
+from unittest import mock
 
+import layouts
 from linux_screens import MutterScreens
 
 
@@ -14,18 +18,42 @@ class FakeMonitor:
         self.closed = True
 
 
+class FakeDisplay:
+    """Mutter's monitors: connector -> {x, y, width, height, hz}, and what was applied."""
+
+    def __init__(self):
+        self.monitors = {}
+        self.applied = []
+
+    def connectors(self):
+        return set(self.monitors)
+
+    def new_connector(self, before):
+        return (set(self.monitors) - before).pop()
+
+    def current(self, connector):
+        return self.monitors.get(connector)
+
+    def apply(self, connector, layout):
+        self.applied.append((connector, layout))
+        self.monitors[connector] = dict(layout)
+
+
 class FakeMutter:
     """Opens numbered monitors; `fail_from` makes the n-th and later opens fail."""
 
-    def __init__(self, fail_from=None):
+    def __init__(self, display=None, fail_from=None):
         self.opened = []
         self.fail_from = fail_from
+        self.display = display or FakeDisplay()
 
     def open(self):
         if self.fail_from is not None and len(self.opened) >= self.fail_from:
             raise OSError("no more virtual monitors")
         monitor = FakeMonitor(len(self.opened) + 1)
         self.opened.append(monitor)
+        self.display.monitors[f"Meta-{monitor.node_id - 1}"] = {
+            "x": 3000 + 100 * monitor.node_id, "y": 0, "width": 2048, "height": 1536, "hz": 60}
         return monitor
 
 
@@ -56,11 +84,18 @@ class FakeFlicker:
 
 def screens(**kw):
     mutter, layout = FakeMutter(**kw), FakeLayout()
-    s = MutterScreens(mutter, layout, FakeFlicker())
+    s = MutterScreens(mutter, layout, FakeFlicker(), mutter.display)
     return s, mutter, layout
 
 
 class MutterScreensTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        patcher = mock.patch.object(layouts, "_MODE_FILE", os.path.join(folder.name, "vdd_mode.json"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_nothing_connected_touches_nothing(self):
         s, mutter, layout = screens()
         self.assertEqual(s.sync([]), {})
@@ -117,6 +152,32 @@ class MutterScreensTest(unittest.TestCase):
         self.assertTrue(flicker.running)
         s.sync([])
         self.assertFalse(flicker.running)
+
+    def test_a_new_device_gets_mutters_defaults(self):
+        s, mutter, _ = screens()
+        s.sync(["a"])
+        self.assertEqual(mutter.display.applied, [])
+
+    def test_a_returning_device_gets_its_size_and_place_back(self):
+        s, mutter, _ = screens()
+        s.sync(["a"])
+        mutter.display.monitors["Meta-0"].update(x=10, y=20, width=1280, height=720)
+        s.sync([])  # unplugged: what the user set is saved
+        s.sync(["a"])
+        self.assertEqual(mutter.display.applied,
+                         [("Meta-1", {"x": 10, "y": 20, "width": 1280, "height": 720, "hz": 60})])
+
+    def test_each_device_gets_back_its_own_layout(self):
+        s, mutter, _ = screens()
+        s.sync(["a", "b"])
+        mutter.display.monitors["Meta-1"].update(width=1024, height=768)
+        s.sync(["b"])  # a leaves, b is saved too
+        s.sync(["b", "a"])
+        mutter.display.applied.clear()
+        s.sync([])
+        s.sync(["b"])
+        self.assertEqual([c for c, _ in mutter.display.applied], ["Meta-3"])
+        self.assertEqual(mutter.display.applied[0][1]["width"], 1024)
 
     def test_names_identify_the_monitor_to_capture(self):
         s, mutter, _ = screens()

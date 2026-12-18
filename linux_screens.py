@@ -12,6 +12,8 @@ import os
 import sys
 import time
 
+import layouts
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "hashi", "python"))
 
 #: Sizes offered for every virtual monitor (the first is used until you change it).
@@ -24,17 +26,21 @@ REFRESH_HZ = 60.0
 class MutterScreens:
     """Matches virtual monitors to devices. Same contract as the Windows `Screens`."""
 
-    def __init__(self, mutter, layout, flicker) -> None:
+    def __init__(self, mutter, layout, flicker, display) -> None:
+        self._display = display  # .connectors(), .new_connector(before), .current(c), .apply(c, layout)
         self._flicker = flicker  # .start() / .stop(): makes Mutter repaint, so the pointer is in the frames
         self._mutter = mutter  # .open() -> monitor with .node_id and .close()
         self._layout = layout  # .save() / .restore() of the real monitors' arrangement
         self._monitors: dict[str, object] = {}  # serial -> monitor
+        self._connectors: dict[str, str] = {}  # serial -> Mutter's name for its monitor (Meta-N)
 
     def sync(self, serials: list[str]) -> dict[str, str]:
         """Give each serial a monitor, keeping the ones it already has. Returns serial -> name."""
+        self._remember()  # before anything moves: the size and place the user gave each screen
         gone = [s for s in self._monitors if s not in serials]
         for serial in gone:
             self._monitors.pop(serial).close()
+            self._connectors.pop(serial, None)
         if not serials:
             if gone:
                 self._flicker.stop()
@@ -46,15 +52,35 @@ class MutterScreens:
         for serial in serials:
             if serial in self._monitors:
                 continue
+            before = self._display.connectors()
             try:
                 self._monitors[serial] = self._mutter.open()
-            except (OSError, RuntimeError) as exc:
+                self._connectors[serial] = self._display.new_connector(before)
+            except (OSError, RuntimeError, KeyError) as exc:
+                if serial in self._monitors:
+                    self._monitors.pop(serial).close()
                 print(f"no virtual monitor for a device ({exc}).")
+                continue
+            saved = layouts.load_layouts().get(serial)
+            if saved:
+                try:
+                    self._display.apply(self._connectors[serial], saved)
+                except (OSError, RuntimeError) as exc:  # e.g. it would overlap a screen that moved
+                    print(f"could not restore a device's screen layout ({exc}).")
         if not self._monitors:
             self._flicker.stop()
             self._layout.restore()
             raise OSError("Mutter would not create a virtual monitor")
         return {serial: serial for serial in serials if serial in self._monitors}
+
+    def _remember(self) -> None:
+        saved = layouts.load_layouts()
+        for serial, connector in self._connectors.items():
+            current = self._display.current(connector)
+            if current:
+                saved[serial] = current
+        if saved:
+            layouts.save_layouts(saved)
 
     def node_id(self, name: str) -> int:
         return self._monitors[name].node_id
@@ -150,6 +176,65 @@ class Flicker:
             self._proc.terminate()
             self._proc.wait(timeout=5)
             self._proc = None
+
+
+class MutterDisplay:
+    """Reads and sets one virtual monitor's size and place through Mutter's DisplayConfig."""
+
+    def __init__(self) -> None:
+        from gi.repository import Gio
+
+        self._bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+    def _state(self):
+        return self._bus.call_sync(*_CONFIG, "GetCurrentState", None, None, 0, -1, None).unpack()
+
+    def connectors(self) -> set[str]:
+        return {m[0][0] for m in self._state()[1] if m[0][0].startswith("Meta-")}
+
+    def new_connector(self, before: set[str], timeout_s: float = 5.0) -> str:
+        deadline = time.monotonic() + timeout_s
+        while True:
+            new = self.connectors() - before
+            if new:
+                return new.pop()
+            if time.monotonic() > deadline:
+                raise OSError("the new virtual monitor did not appear in the display layout")
+            time.sleep(0.1)
+
+    def current(self, connector: str) -> dict | None:
+        _, monitors, logical, _ = self._state()
+        for x, y, _scale, _t, _p, members, _ in logical:
+            if members[0][0] == connector:
+                modes = next(m[1] for m in monitors if m[0][0] == connector)
+                mode = next(m for m in modes if m[6].get("is-current"))
+                return {"x": x, "y": y, "width": mode[1], "height": mode[2], "hz": round(mode[3])}
+        return None
+
+    def apply(self, connector: str, layout: dict) -> None:
+        from gi.repository import GLib
+
+        serial, monitors, logical, _ = self._state()
+        config = []
+        for x, y, scale, transform, primary, members, _ in logical:
+            parts = []
+            for spec in members:
+                modes = next(m[1] for m in monitors if m[0][0] == spec[0])
+                if spec[0] == connector:
+                    want = [m for m in modes if (m[1], m[2]) == (layout["width"], layout["height"])]
+                    if not want:
+                        raise OSError(f"no {layout['width']}x{layout['height']} mode")
+                    mode = min(want, key=lambda m: abs(m[3] - (layout.get("hz") or 60)))[0]
+                    x, y = layout["x"], layout["y"]
+                else:
+                    mode = next(m[0] for m in modes if m[6].get("is-current"))
+                parts.append((spec[0], mode, {}))
+            config.append((x, y, scale, transform, primary, parts))
+        try:
+            self._bus.call_sync(*_CONFIG, "ApplyMonitorsConfig", GLib.Variant(
+                "(uua(iiduba(ssa{sv}))a{sv})", (serial, 1, config, {})), None, 0, -1, None)
+        except GLib.Error as exc:
+            raise OSError(exc.message) from exc
 
 
 class MutterMonitors:
