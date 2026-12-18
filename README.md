@@ -134,9 +134,21 @@ cd CTML-screen-extender
 ./install-linux.sh --uninstall    # remove the menu entry and autostart (packages stay)
 ```
 
-It is safe to re-run. Keep the folder where it is: the menu entry points into it. The packages it
-installs are `usbmuxd python3-pil python3-gi python3-pystray gir1.2-gtk-3.0 gir1.2-gstreamer-1.0
-gir1.2-gst-plugins-base-1.0 gstreamer1.0-pipewire gir1.2-ayatanaappindicator3-0.1`.
+**Step by step**
+
+1. Open a terminal in the folder and run `./install-linux.sh`. Add `--autostart` to start CTML at
+   login.
+2. If some packages are missing it lists them and asks for your password (`sudo apt-get install`).
+   If everything is there it asks for nothing.
+3. It runs the offline tests (about a second). If any fail it stops and installs nothing.
+4. It adds **CTML** to the app menu, with the app icon. Press the Super key and type `CTML`.
+5. Start CTML, open XDisplay on the device, and plug it in.
+
+It is safe to re-run, and it never touches system files other than the packages. Keep the folder
+where it is: the menu entry points into it. To remove CTML run `./install-linux.sh --uninstall`,
+then delete the folder; the packages stay. The packages are `usbmuxd python3-pil python3-gi
+python3-pystray gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0
+gstreamer1.0-pipewire gir1.2-ayatanaappindicator3-0.1`.
 
 `ubuntu-appindicators` (installed and on by default in Ubuntu) puts the tray icon in the top bar.
 Use a USB cable that carries data, and tap **Trust** on the device if it asks.
