@@ -1,0 +1,3 @@
+Pillow>=10.0
+dxcam==0.3.0   # DXGI capture (pulls numpy, comtypes); pinned: m0_host uses its internals
+pystray==0.19.5   # tray icon (LGPLv3; pulls six)
