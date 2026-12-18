@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import threading
 
-import display_ctl
 from m0_host import HostError
 
 
 class Screens:
     """Keeps the driver's monitors matched to the devices, each at that device's saved layout."""
 
-    def __init__(self, display=display_ctl) -> None:
+    def __init__(self, display=None) -> None:
+        if display is None:
+            import display_ctl  # Windows only
+
+            display = display_ctl
         self._display = display
         self._assigned: dict[str, str] = {}  # serial -> monitor name
 

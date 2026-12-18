@@ -4,7 +4,7 @@ import threading
 import time
 import unittest
 
-from m0_host import WindowsScreenSource
+from windows_capture import WindowsScreenSource
 
 
 class SharedContext:

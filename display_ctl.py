@@ -12,21 +12,16 @@ trigger. Without them, vdd_off falls back to detaching.
 from __future__ import annotations
 
 import ctypes
-import json
 import os
 import struct
 import subprocess
 import sys
 import time
 
+from layouts import DATA_DIR, load_layouts, save_layouts  # noqa: F401  (re-exported)
+
 VDD_PIPE = r"\\.\pipe\MTTVirtualDisplayPipe"
 VDD_DEVICE_STRING = "Virtual Display Driver"  # EnumDisplayDevices DeviceString of MttVDD
-# Where the log and remembered layout go. An installed (frozen) copy sits in Program Files, read-only.
-DATA_DIR = (os.path.join(os.environ["LOCALAPPDATA"], "iDeviceScreenExtender") if getattr(sys, "frozen", False)
-            else os.path.dirname(os.path.abspath(__file__)))
-os.makedirs(DATA_DIR, exist_ok=True)
-_MODE_FILE = os.path.join(DATA_DIR, "vdd_mode.json")
-
 _user32 = ctypes.windll.user32
 ENUM_CURRENT_SETTINGS = -1
 DM_POSITION, DM_PELSWIDTH, DM_PELSHEIGHT, DM_DISPLAYFREQUENCY = 0x20, 0x80000, 0x100000, 0x400000
@@ -77,31 +72,6 @@ def _apply(device_name: str, dm: DEVMODEW) -> None:
     rc = _user32.ChangeDisplaySettingsExW(None, None, None, 0, None)  # commit
     if rc != 0:
         raise OSError(f"applying display change failed: {rc}")
-
-
-def load_layouts() -> dict[str, dict]:
-    """Device serial -> {x, y, width, height, hz}. A pre-multi-device file is one layout under ""."""
-    try:
-        with open(_MODE_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    if "x" in data:
-        data = {"": data}
-    return {serial: layout for serial, layout in data.items() if _is_layout(layout)}
-
-
-def _is_layout(layout) -> bool:
-    return (isinstance(layout, dict)
-            and all(isinstance(layout.get(key), int) for key in ("x", "y", "width", "height"))
-            and isinstance(layout.get("hz"), (int, type(None))))
-
-
-def save_layouts(layouts: dict[str, dict]) -> None:
-    with open(_MODE_FILE, "w", encoding="utf-8") as f:
-        json.dump(layouts, f)
 
 
 def find_vdds() -> list[str]:

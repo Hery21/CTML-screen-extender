@@ -17,7 +17,7 @@ import traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from display_ctl import DATA_DIR  # noqa: E402
+from layouts import DATA_DIR  # noqa: E402
 
 # pythonw has no console; keep the host's status lines in a log for troubleshooting.
 CHECK = "--check" in sys.argv  # separate file: a running copy owns xdisplay.log
@@ -39,7 +39,7 @@ def check() -> int:
         import ctypes.wintypes
 
         import display_ctl
-        from m0_host import WindowsScreenSource, _dxgi_outputs
+        from windows_capture import WindowsScreenSource, _dxgi_outputs
 
         dd = display_ctl.DISPLAY_DEVICEW()
         dd.cb = ctypes.sizeof(dd)

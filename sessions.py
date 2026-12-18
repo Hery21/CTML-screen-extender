@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 
-from display_ctl import vdd_off
-from m0_host import HostError, M0Host, WindowsScreenSource
+from m0_host import HostError, M0Host
 from screens import ScreenSlot, Screens
 
 WAITING = "Waiting for the device with XDisplay open"
@@ -159,6 +159,11 @@ def run_auto(args, stop=None, status=None) -> int:
 
     `status(state, text)` reports "waiting" / "connected" / "error" for a UI.
     """
+    if sys.platform != "win32":
+        raise NotImplementedError("the Linux screen backend is not written yet")
+    from display_ctl import vdd_off
+    from windows_capture import WindowsScreenSource
+
     stop = stop or threading.Event()
     status = status or (lambda state, text: None)
     status("waiting", WAITING)
