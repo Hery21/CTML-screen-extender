@@ -1,8 +1,8 @@
 # CTML
 
 **CTML** turns an iPhone or iPad running **Splashtop Wired XDisplay** into an extra screen for a
-Windows PC, over a USB cable. It replaces Splashtop's own Windows agent with a host that keeps the
-pointer smooth. The app on the device stays exactly as it is. For the iPad 3 there is also our own device app, in [`ipad/`](ipad/README.md) (in
+Windows PC or an Ubuntu laptop ([Linux](#linux-ubuntu)), over a USB cable. It replaces Splashtop's own
+agent with a host that keeps the pointer smooth. The app on the device stays exactly as it is. For the iPad 3 there is also our own device app, in [`ipad/`](ipad/README.md) (in
 development), which replaces XDisplay there too.
 
 - **Extends, not mirrors.** Windows gets a real third monitor you can arrange, resize and drag
@@ -20,6 +20,7 @@ development), which replaces XDisplay there too.
 - [Daily use](#daily-use)
 - [Resolutions and refresh rates](#resolutions-and-refresh-rates)
 - [Troubleshooting](#troubleshooting)
+- [Linux (Ubuntu)](#linux-ubuntu)
 - [Uninstall or repair](#uninstall-or-repair)
 - [How it works](#how-it-works)
 - [Development](#development)
@@ -117,6 +118,80 @@ or next to `xdisplay_tray.pyw` for a source install.
 | Installer: "display driver could not be installed" | Read `driver-install.log` in the install folder. |
 | Black bars on a notched iPhone | Expected; see [Limits](#limits). |
 
+## Linux (Ubuntu)
+
+Tested on Ubuntu 26.04 with GNOME 50 on Wayland, with an iPad 3 and an iPhone 7 Plus. It needs
+GNOME's Mutter (the virtual monitor comes from its screen-cast service), so other desktops and X11
+sessions are not supported.
+
+### Install
+
+```bash
+sudo apt install usbmuxd python3-pil python3-gi python3-pystray \
+    gir1.2-gst-plugins-base-1.0 gstreamer1.0-pipewire gir1.2-ayatanaappindicator3-0.1
+git clone --recurse-submodules https://github.com/Hery21/CTML-screen-extender
+cd CTML-screen-extender
+python3 -m unittest      # offline, no device needed
+```
+
+`ubuntu-appindicators` (installed and on by default in Ubuntu) puts the tray icon in the top bar.
+Use a USB cable that carries data, and tap **Trust** on the device if it asks.
+
+### Use
+
+```bash
+python3 xdisplay_tray.pyw   # tray icon in the top bar; Quit removes the screens
+python3 m0_host.py          # the same in a terminal; Ctrl-C stops it
+```
+
+1. Start CTML, open XDisplay on the device and plug it in. A new screen appears to the right of
+   your monitors, and the device shows it.
+2. Unplug the device, or close XDisplay, and its screen goes away. Other devices keep theirs.
+3. After an unplug, or a restart of XDisplay, reopen XDisplay on the device: it shakes hands once
+   per run.
+
+Each device gets its own screen, so several can be connected at once. Change a screen's
+**resolution** and **position** in **Settings > Displays** like any monitor: the picture follows
+within a couple of seconds, and the size and place are remembered per device. Offered sizes
+(60 Hz): 2048x1536 (the starting size), 2208x1244, 3840x2160, 2560x1440, 1920x1080, 1600x1200,
+1600x900, 1280x960, 1280x720, 1024x768, 1024x576, 960x540, 854x480, and the portrait ones
+1536x2048, 1244x2208, 1080x1920, 900x1600, 768x1024, 720x1280. To change the list, edit `SIZES`
+in `linux_screens.py`.
+
+### Linux troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| Device never connects, `lsusb` shows no Apple device | The cable, port or hub. Try another data cable, a port on the laptop itself, or a powered hub. Several devices on one bus-powered hub can reset each other. |
+| `cannot reach usbmux` in the log | usbmuxd starts when a device is plugged in. Plug it in; it is not an error with no device. |
+| `CONNREFUSED` | XDisplay is not open in the foreground on the device. |
+| Tray icon missing | Install `gir1.2-ayatanaappindicator3-0.1` and `python3-pystray`, and check `gnome-extensions list --enabled` includes `ubuntu-appindicators`. |
+| Your own monitors end up at a smaller size or switched off | CTML was killed (not quit) while a device was connected. Mutter then falls back to an old saved layout: set them in Settings > Displays, or log out and in. |
+
+The log is `xdisplay.log` next to `xdisplay_tray.pyw`.
+
+### How it works on Linux
+
+```
+Mutter virtual monitor (RecordVirtual) ──▶ PipeWire ──▶ JPEG ──▶ usbmuxd (/var/run/usbmuxd) ──▶ device
+```
+
+The protocol session and the supervisor are the same code as on Windows. Only the screens and the
+capture differ (`linux_screens.py`):
+
+- **Screens.** One `RecordVirtual` monitor per device, bound to a RemoteDesktop session, which is
+  what makes Mutter draw the pointer into the frames. A device that stays keeps its monitor when
+  another arrives or leaves, so nothing reloads or blinks.
+- **Your real monitors.** Mutter rearranges them when a virtual monitor appears or goes away, and
+  falls back to a stale saved layout when the last one goes. CTML saves the real arrangement first
+  and puts it back afterwards (a temporary change: your saved settings are not touched).
+- **The pointer.** Mutter only sends a frame when something on the screen changes, so a pointer that
+  merely moves would never be seen. `linux_flicker.py` keeps a 2x2 pixel patch in the bottom-right
+  corner of each virtual screen changing by one colour step, which forces a repaint; the change is
+  too small to change the JPEG, so an idle screen still sends only a keepalive each second.
+- **Resizing.** A PipeWire capture stalls for good once its monitor is resized, so a pause over
+  1.5 s rebuilds it.
+
 ## Uninstall or repair
 
 - Installed: **Settings > Apps > CTML** (Modify or Uninstall), or "Repair or uninstall CTML" in
@@ -159,10 +234,13 @@ Windows desktop ──▶ virtual monitor (MttVDD driver) ──▶ DXGI capture
 
 | Path | What it is |
 | --- | --- |
-| `m0_host.py` | One protocol session and screen capture; also the CLI (`--help`) |
+| `m0_host.py` | One protocol session; also the CLI (`--help`) |
+| `windows_capture.py` | Windows: DXGI capture with the pointer painted in |
+| `linux_screens.py`, `linux_flicker.py` | Linux: Mutter virtual monitors, PipeWire capture, pointer repaint |
+| `layouts.py` | The log folder and each device's remembered screen layout |
 | `sessions.py` | One session per device, and the supervisor |
 | `screens.py` | One monitor per device, remembered layouts, pausable capture |
-| `display_ctl.py` | Finds, attaches, detaches and switches the virtual monitors |
+| `display_ctl.py` | Windows: finds, attaches, detaches and switches the virtual monitors |
 | `xdisplay_tray.pyw` | The tray app; `--check` captures one frame and exits |
 | `app_icon.py` | Tray and installer icon states, from `CTML-icon.webp` |
 | `drivers/` | Driver install and uninstall scripts, mode list, the signed driver |
@@ -207,7 +285,9 @@ which cannot find `pnputil`, and the driver step fails.
 - Touch input from the device is ignored.
 - The pointer is a plain arrow, not the current Windows cursor shape.
 - Full JPEG frames only; the protocol's diff frames are not used.
-- Windows only for now. A Linux host is possible: HASHI already runs on GNOME/Wayland.
+- Linux needs GNOME on Wayland. A 2x2 pixel patch sits in the corner of each Linux screen, and the
+  starting size is 2048x1536 for every device (an iPhone wants 2208x1244; change it once).
+- Not tested on Linux: an iPhone 13 Pro Max, three devices at once, or hardware other than the above.
 
 ## Credits and licences
 
