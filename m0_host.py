@@ -456,7 +456,7 @@ def main(argv=None) -> int:
             print(
                 "WARNING: the iPad enabled diff_jpeg. M0 sends FULL frames anyway.\n"
                 "         If the iPad shows nothing or garbage, that is the signal we\n"
-                "         must reverse-engineer the diff-frame format (DESIGN.md M2)."
+                "         must reverse-engineer the diff-frame format."
             )
         else:
             print("diff_jpeg not enabled — full JPEG frames should render.")

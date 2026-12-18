@@ -55,7 +55,7 @@ Quit Splashtop's own PC agent if it is installed: only one program can use the d
 For development, or a PC where you would rather not run an installer.
 
 ```powershell
-git clone --recurse-submodules <this repo> C:\Apps\CTML
+git clone --recurse-submodules https://github.com/Hery21/CTML-screen-extender C:\Apps\CTML
 cd C:\Apps\CTML
 # in an Administrator PowerShell; needs Python 3.10+ from python.org
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
@@ -151,8 +151,6 @@ Windows desktop ──▶ virtual monitor (MttVDD driver) ──▶ DXGI capture
    connect, wait for a screen, stream until the link drops (a send that blocks for 3 s counts as
    dropped), repeat. A supervisor alone changes the displays: it sets the driver's monitor count
    to the number of live sessions and pauses every capture while it does.
-
-`DESIGN.md` holds the original design notes and reverse-engineering findings.
 
 ## Development
 

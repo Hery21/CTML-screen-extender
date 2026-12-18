@@ -17,3 +17,6 @@ vdd_mode.json
 
 # the driver release zip; its extracted, signed files are what we ship
 drivers/vdd-*/*.zip
+
+# source drawing of the icon; the app uses CTML-icon.webp
+CTML-icon.svg
