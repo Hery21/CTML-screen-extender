@@ -8,6 +8,7 @@ pointer smooth. The app on the device stays exactly as it is.
   windows onto.
 - **Appears only when needed.** The extra screen exists while the device is plugged in with
   XDisplay open, and disappears completely when you unplug.
+- **Several devices at once.** Each iPhone or iPad plugged in gets its own screen.
 - **Smooth pointer.** The pointer is drawn into every frame as it moves (52 to 90 fps in testing),
   instead of waiting for the screen content to change.
 - **Lives in the tray.** Grey icon while waiting, colour while extending, red dot on an error.
@@ -71,7 +72,14 @@ take `dist\CTML.zip`.
 2. Open XDisplay on the device and plug it in. Within a few seconds the extra screen appears on
    Windows and on the device.
 3. Unplug, or close XDisplay, and the screen disappears. Plug back in and it returns where it was.
-4. To stop, right-click the tray icon and choose **Quit**. The extra screen is removed.
+4. To stop, right-click the tray icon and choose **Quit**. The extra screens are removed.
+
+### More than one device
+
+Plug in another device and open XDisplay on it: Windows gets another screen, and each one can be
+arranged and sized on its own. CTML remembers them per device. When a second device arrives or
+leaves, the driver reloads, so the other screen freezes or blinks for a few seconds and Windows
+may move some windows.
 
 Only one copy runs at a time; starting it again says so.
 
@@ -139,9 +147,10 @@ Windows desktop ──▶ virtual monitor (MttVDD driver) ──▶ DXGI capture
    changes, and never includes the hardware cursor. So the host caches the last frame and draws
    the pointer into a copy on every tick: a pointer-only move costs about 10 ms instead of
    stalling until the next desktop change. This is why the pointer is smoother than stock.
-5. **Sessions.** The device accepts one handshake per session. Auto mode connects, switches the
-   screen on, streams until the link drops (a send that blocks for 3 s counts as dropped), switches
-   the screen off and waits for the next session.
+5. **Sessions.** The device accepts one handshake per session, so each device has its own loop:
+   connect, wait for a screen, stream until the link drops (a send that blocks for 3 s counts as
+   dropped), repeat. A supervisor alone changes the displays: it sets the driver's monitor count
+   to the number of live sessions and pauses every capture while it does.
 
 `DESIGN.md` holds the original design notes and reverse-engineering findings.
 
@@ -151,8 +160,10 @@ Windows desktop ──▶ virtual monitor (MttVDD driver) ──▶ DXGI capture
 
 | Path | What it is |
 | --- | --- |
-| `m0_host.py` | Protocol session, capture, auto mode; also a CLI (`--help`) |
-| `display_ctl.py` | Finds, attaches, detaches and switches the virtual monitor |
+| `m0_host.py` | One protocol session and screen capture; also the CLI (`--help`) |
+| `sessions.py` | One session per device, and the supervisor |
+| `screens.py` | One monitor per device, remembered layouts, pausable capture |
+| `display_ctl.py` | Finds, attaches, detaches and switches the virtual monitors |
 | `xdisplay_tray.pyw` | The tray app; `--check` captures one frame and exits |
 | `app_icon.py` | Tray and installer icon states, from `CTML-icon.webp` |
 | `drivers/` | Driver install and uninstall scripts, mode list, the signed driver |
