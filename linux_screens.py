@@ -63,7 +63,10 @@ _CONFIG = ("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
 
 
 class VirtualMonitor:
-    """A ScreenCast session with one RecordVirtual monitor offering several sizes."""
+    """A RemoteDesktop-bound ScreenCast session with one RecordVirtual monitor of several sizes.
+
+    The binding matters: only then does Mutter draw the pointer into the frames.
+    """
 
     def __init__(self) -> None:
         import hashi_gnome as g
@@ -71,22 +74,28 @@ class VirtualMonitor:
 
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 
-        def proxy(path, iface):
-            return Gio.DBusProxy.new_sync(bus, Gio.DBusProxyFlags.NONE, None,
-                                          g.SCREEN_CAST_BUS_NAME, path, iface, None)
+        def proxy(name, path, iface):
+            return Gio.DBusProxy.new_sync(bus, Gio.DBusProxyFlags.NONE, None, name, path, iface, None)
 
-        cast = proxy(g.SCREEN_CAST_OBJECT_PATH, g.SCREEN_CAST_IFACE)
-        path = cast.call_sync("CreateSession", GLib.Variant.new_tuple(GLib.Variant("a{sv}", {})),
-                              0, -1, None).unpack()[0]
-        self._session = proxy(path, g.SCREEN_CAST_SESSION_IFACE)
+        remote = proxy(g.REMOTE_DESKTOP_BUS_NAME, g.REMOTE_DESKTOP_OBJECT_PATH, g.REMOTE_DESKTOP_IFACE)
+        cast = proxy(g.SCREEN_CAST_BUS_NAME, g.SCREEN_CAST_OBJECT_PATH, g.SCREEN_CAST_IFACE)
+        self._remote = proxy(g.REMOTE_DESKTOP_BUS_NAME,
+                             remote.call_sync("CreateSession", None, 0, -1, None).unpack()[0],
+                             g.REMOTE_DESKTOP_SESSION_IFACE)
         try:
+            session_id = str(self._remote.get_cached_property("SessionId").unpack())
+            cast_path = cast.call_sync(
+                "CreateSession",
+                GLib.Variant.new_tuple(g.to_glib_variant_dict(g.screen_cast_session_properties(session_id))),
+                0, -1, None).unpack()[0]
+            session = proxy(g.SCREEN_CAST_BUS_NAME, cast_path, g.SCREEN_CAST_SESSION_IFACE)
             modes = [g.virtual_monitor_mode(w, h, REFRESH_HZ, is_preferred=i == 0)
                      for i, (w, h) in enumerate(SIZES)]
             props = g.record_virtual_properties(modes, cursor_mode=g.CURSOR_MODE_EMBEDDED)
-            stream_path = self._session.call_sync(
+            stream_path = session.call_sync(
                 "RecordVirtual", GLib.Variant.new_tuple(g.to_glib_variant_dict(props)),
                 0, -1, None).unpack()[0]
-            stream = proxy(stream_path, g.SCREEN_CAST_STREAM_IFACE)
+            stream = proxy(g.SCREEN_CAST_BUS_NAME, stream_path, g.SCREEN_CAST_STREAM_IFACE)
             loop, found = GLib.MainLoop(), []
 
             def on_signal(_proxy, _sender, signal, params):
@@ -96,7 +105,7 @@ class VirtualMonitor:
 
             handler = stream.connect("g-signal", on_signal)
             try:  # subscribed before Start, so the node id cannot be missed
-                self._session.call_sync("Start", None, 0, -1, None)
+                self._remote.call_sync("Start", None, 0, -1, None)
                 GLib.timeout_add_seconds(10, loop.quit)
                 loop.run()
             finally:
@@ -110,7 +119,7 @@ class VirtualMonitor:
 
     def close(self) -> None:
         try:
-            self._session.call_sync("Stop", None, 0, -1, None)
+            self._remote.call_sync("Stop", None, 0, -1, None)  # stops the bound cast with it
         except Exception:  # noqa: BLE001 - already gone, or never started
             pass
 
