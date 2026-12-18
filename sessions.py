@@ -1,0 +1,173 @@
+"""Auto mode: one session per connected device, and one owner of the screens."""
+
+from __future__ import annotations
+
+import threading
+
+from display_ctl import vdd_off
+from m0_host import HostError, M0Host, WindowsScreenSource
+from screens import ScreenSlot, Screens
+
+WAITING = "Waiting for the device with XDisplay open"
+
+
+class Session(threading.Thread):
+    """Keeps one device connected: handshake, wait for a screen, stream, repeat.
+
+    The device app accepts one handshake per session; after an app restart it waits for a
+    fresh one, so each pass is a brand-new connection.
+    """
+
+    def __init__(self, serial: str, make_host, changed: threading.Event) -> None:
+        super().__init__(daemon=True, name=f"device-{serial[-4:]}")
+        self.serial = serial
+        self.make_host = make_host  # (slot) -> M0Host
+        self.changed = changed
+        self.live = False  # handshaken, so it needs a screen
+        self.connections = 0  # tells a reconnect apart from the connection that has a screen
+        self.ready = threading.Event()  # set by the supervisor once the slot has a source
+        self.stop = threading.Event()
+        self.slot = ScreenSlot()
+
+    def run(self) -> None:
+        waiting_shown = False
+        while not self.stop.is_set():
+            host = self.make_host(self.slot)
+            host.label = f"[{self.name}] "
+            try:
+                host.connect(serial=self.serial)
+            except HostError as exc:
+                host.close()
+                if not waiting_shown:
+                    print(f"[{self.name}] waiting for XDisplay to open... ({str(exc).split('.')[0]})")
+                    waiting_shown = True
+                self.stop.wait(2)
+                continue
+            waiting_shown = False
+            self.ready.clear()
+            self.connections += 1
+            self.live = True
+            self.changed.set()
+            try:
+                while not self.ready.wait(0.2):
+                    if self.stop.is_set():
+                        return
+                print(f"[{self.name}] connected; streaming.")
+                host.run(stop=self.stop)
+            except (ConnectionError, OSError, HostError) as exc:
+                print(f"[{self.name}] disconnected ({exc}).")
+            finally:
+                self.live = False
+                self.ready.clear()
+                host.close()
+                self.changed.set()
+
+
+class Supervisor:
+    """Starts a session per device and keeps one monitor per live session.
+
+    Only this class changes displays or opens captures: rebuilding either invalidates
+    every open capture, so it pauses all of them first.
+    """
+
+    def __init__(self, screens, open_sources, list_serials, make_session, status) -> None:
+        self._screens = screens
+        self._open_sources = open_sources  # (monitor names) -> {name: source}
+        self._list_serials = list_serials
+        self._make_session = make_session  # (serial) -> Session
+        self._status = status
+        self._sessions: dict[str, Session] = {}
+        self._shown: list | None = []  # (serial, connection) pairs that have screens; None = redo
+
+    def tick(self) -> None:
+        try:
+            serials = self._list_serials()
+        except HostError:
+            serials = []
+        for serial, session in list(self._sessions.items()):
+            if serial not in serials or not session.is_alive():
+                session.stop.set()
+                session.slot.pause()  # its thread may linger; its capture must not
+                del self._sessions[serial]
+        for serial in serials:
+            if serial not in self._sessions:
+                self._sessions[serial] = self._make_session(serial)
+                self._sessions[serial].start()
+
+        earlier = [serial for serial, _ in self._shown or []]
+        live = [serial for serial, session in self._sessions.items() if session.live]
+        live.sort(key=lambda s: earlier.index(s) if s in earlier else len(earlier))
+        wanted = [(serial, self._sessions[serial].connections) for serial in live]
+        if wanted != self._shown:
+            self._show(wanted)
+
+    def _show(self, wanted: list) -> None:
+        for session in self._sessions.values():
+            session.slot.pause()
+        try:
+            names = self._screens.sync([serial for serial, _ in wanted])
+            sources = self._open_sources(list(names.values())) if names else {}
+        except (OSError, HostError) as exc:
+            self._shown = None
+            print(f"could not set up screens ({exc}).")
+            self._status("error", f"Screen setup failed: {exc}"[:100])
+            return
+        for serial, name in names.items():
+            session = self._sessions[serial]
+            session.slot.resume(sources[name])
+            session.ready.set()
+        self._shown = wanted
+        if len(names) < len(wanted):
+            text = f"Only {len(names)} of {len(wanted)} screens could be created"
+            print(text)
+            self._status("error", text)
+        elif names:
+            text = f"Extending to {len(names)} device{'s' if len(names) > 1 else ''}"
+            print(text)
+            self._status("connected", text)
+        else:
+            self._status("waiting", WAITING)
+
+    def shutdown(self) -> None:
+        sessions = list(self._sessions.values())
+        for session in sessions:
+            session.stop.set()
+            session.slot.pause()
+        for session in sessions:
+            session.join(timeout=10)
+        self._sessions.clear()
+        self._screens.sync([])
+        self._shown = []
+
+
+def run_auto(args, stop=None, status=None) -> int:
+    """Show one virtual monitor per connected device until `stop` (threading.Event) is set.
+
+    `status(state, text)` reports "waiting" / "connected" / "error" for a UI.
+    """
+    stop = stop or threading.Event()
+    status = status or (lambda state, text: None)
+    status("waiting", WAITING)
+    if vdd_off():
+        print("virtual display off until a device connects.")
+    changed = threading.Event()
+
+    def make_host(slot):
+        return M0Host(slot, fps=args.fps, reconfig=not args.no_reconfig)
+
+    supervisor = Supervisor(
+        Screens(),
+        lambda names: WindowsScreenSource.open_all(names, args.quality, not args.no_cursor),
+        M0Host.list_serials,
+        lambda serial: Session(serial, make_host, changed),
+        status)
+    try:
+        while not stop.is_set():
+            supervisor.tick()
+            changed.wait(2)
+            changed.clear()
+    except KeyboardInterrupt:
+        print("\nstopped.")
+    finally:
+        supervisor.shutdown()
+    return 0

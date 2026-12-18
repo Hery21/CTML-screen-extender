@@ -28,7 +28,7 @@ sys.stdout = sys.stderr = _log
 import pystray  # noqa: E402
 
 from app_icon import draw as _icon_image  # noqa: E402
-from m0_host import run_auto  # noqa: E402
+from sessions import run_auto  # noqa: E402
 
 APP = "CTML"
 

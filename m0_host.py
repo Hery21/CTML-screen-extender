@@ -31,7 +31,7 @@ import hashi_startup as startup  # noqa: E402
 import hashi_stream as stream  # noqa: E402
 import hashi_usbmux as usbmux  # noqa: E402
 
-from display_ctl import display_mode, vdd_off, vdd_on  # noqa: E402
+from display_ctl import display_mode  # noqa: E402
 
 #: Apple Mobile Device Service speaks the usbmux protocol here on Windows.
 WINDOWS_USBMUX_HOST = "127.0.0.1"
@@ -197,6 +197,7 @@ class M0Host:
         self.device_id: int | None = None
         self.client_dimensions: tuple[int, int] | None = None
         self.diff_jpeg = False
+        self.label = ""  # prefixes the rate lines when several devices stream
 
     # -- transport (Windows TCP instead of HASHI's AF_UNIX) ---------------
 
@@ -345,7 +346,7 @@ class M0Host:
             if now - win_start >= 1.0:
                 dt = now - win_start
                 print(
-                    f"  {sent} sent | {win_frames / dt:.1f} fps | "
+                    f"  {self.label}{sent} sent | {win_frames / dt:.1f} fps | "
                     f"{win_bytes / dt / 1e6:.1f} MB/s | "
                     f"capture+encode {1000 * win_enc / max(win_iters, 1):.1f} ms"
                 )
@@ -413,56 +414,6 @@ class M0Host:
                 self._sock = None
 
 
-def run_auto(args, stop=None, status=None) -> int:
-    """Wait for the device, show the virtual monitor only while it is connected, repeat.
-
-    The device app accepts one handshake per session; after an unplug or app restart it
-    waits for a fresh one, so each loop is a brand-new session.
-    `stop` (threading.Event) ends it cleanly; `status(state, text)` reports
-    "waiting" / "connected" for a UI.
-    """
-    import threading
-
-    stop = stop or threading.Event()
-    status = status or (lambda state, text: None)
-    status("waiting", "Waiting for the device with XDisplay open")
-    if vdd_off():
-        print("virtual display off until the device connects.")
-    waiting_shown = False
-    try:
-        while not stop.is_set():
-            host = M0Host(None, fps=args.fps, reconfig=not args.no_reconfig)
-            try:
-                w, h = host.connect()
-            except HostError as exc:
-                host.close()
-                if not waiting_shown:
-                    print(f"waiting for the device with XDisplay open... ({str(exc).split('.')[0]})")
-                    waiting_shown = True
-                stop.wait(2)
-                continue
-            waiting_shown = False
-            try:
-                name = vdd_on()
-                host.source = WindowsScreenSource(quality=args.quality, cursor=not args.no_cursor,
-                                                  output=name)
-                print(f"connected ({w}x{h}); virtual display {name} on. streaming.")
-                status("connected", f"Extending to the device ({name})")
-                host.run(stop=stop)
-            except (ConnectionError, OSError, HostError) as exc:
-                print(f"device disconnected ({exc}).")
-            finally:
-                host.close()
-                if vdd_off():
-                    print("virtual display off.")
-                status("waiting", "Waiting for the device with XDisplay open")
-    except KeyboardInterrupt:
-        print("\nstopped.")
-    finally:
-        vdd_off()
-    return 0
-
-
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="CTML host: extend this PC onto a Splashtop Wired XDisplay device")
     p.add_argument("--fps", type=int, default=0,
@@ -484,6 +435,8 @@ def main(argv=None) -> int:
         print(dxcam.output_info())
         return 0
     if args.output is None:
+        from sessions import run_auto  # sessions builds on this module
+
         return run_auto(args)
 
     source = WindowsScreenSource(quality=args.quality, cursor=not args.no_cursor, output=args.output)

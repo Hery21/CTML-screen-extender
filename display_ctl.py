@@ -5,7 +5,7 @@ was measured to reload with one display anyway), so "off" here means detached fr
 the desktop, the same as Settings > Display > "Disconnect this display".
 
 Fully removing it (gone from Display settings) needs the device disabled, which needs
-admin; install-vdd.ps1 registers two scheduled tasks for that, which vdd_on/vdd_off
+admin; install-vdd.ps1 registers two scheduled tasks for that, which enable_vdd/vdd_off
 trigger. Without them, vdd_off falls back to detaching.
 """
 
@@ -67,19 +67,6 @@ def display_mode(device_name: str) -> dict | None:
     x, y = struct.unpack_from("<ii", bytes(dm.dmUnion))  # dmPosition for display devices
     hz = dm.dmDisplayFrequency if dm.dmDisplayFrequency > 1 else None  # 0/1 = hardware default
     return {"x": x, "y": y, "width": dm.dmPelsWidth, "height": dm.dmPelsHeight, "hz": hz}
-
-
-def find_vdd() -> tuple[str, bool] | None:
-    """(device name, attached?) of the virtual monitor; the name changes on driver reload."""
-    i = 0
-    while True:
-        dd = DISPLAY_DEVICEW()
-        dd.cb = ctypes.sizeof(DISPLAY_DEVICEW)
-        if not _user32.EnumDisplayDevicesW(None, i, ctypes.byref(dd), 0):
-            return None
-        if dd.DeviceString == VDD_DEVICE_STRING:
-            return dd.DeviceName, bool(dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)
-        i += 1
 
 
 def _apply(device_name: str, dm: DEVMODEW) -> None:
@@ -177,48 +164,6 @@ def detach(name: str) -> None:
     _apply(name, dm)
 
 
-def detach_vdd() -> bool:
-    """Remove the virtual monitor from the desktop, remembering its layout. True if it was on."""
-    found = find_vdd()
-    if not found or not found[1]:
-        return False
-    name = found[0]
-    mode = display_mode(name)
-    if mode:
-        with open(_MODE_FILE, "w", encoding="utf-8") as f:
-            json.dump(mode, f)
-    dm = _new_devmode()
-    dm.dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT  # 0x0 size at 0,0 = detach
-    _apply(name, dm)
-    return True
-
-
-def attach_vdd(default_size: tuple[int, int] = (2208, 1244)) -> str:
-    """Put the virtual monitor back where it last was (or right of the desktop). Returns its name."""
-    found = find_vdd()
-    if not found:
-        raise OSError("Virtual Display Driver monitor not found; is the driver installed?")
-    name, attached = found
-    if attached:
-        return name
-    try:
-        with open(_MODE_FILE, encoding="utf-8") as f:
-            mode = json.load(f)
-    except (OSError, ValueError):
-        SM_XVIRTUALSCREEN, SM_CXVIRTUALSCREEN = 76, 78
-        right = _user32.GetSystemMetrics(SM_XVIRTUALSCREEN) + _user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
-        mode = {"x": right, "y": 0, "width": default_size[0], "height": default_size[1], "hz": 60}
-    dm = _new_devmode()
-    dm.dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT
-    struct.pack_into("<ii", dm.dmUnion, 0, int(mode["x"]), int(mode["y"]))
-    dm.dmPelsWidth, dm.dmPelsHeight = int(mode["width"]), int(mode["height"])
-    if mode.get("hz"):
-        dm.dmFields |= DM_DISPLAYFREQUENCY
-        dm.dmDisplayFrequency = int(mode["hz"])
-    _apply(name, dm)
-    return name
-
-
 TASK_ON, TASK_OFF = "XDisplayFastHost-VddOn", "XDisplayFastHost-VddOff"
 
 
@@ -237,30 +182,26 @@ def _wait(cond, timeout_s: float = 10.0) -> bool:
     return True
 
 
-def vdd_on() -> str:
-    """Make the virtual monitor exist (enable the device if needed) and attach it."""
-    if find_vdd() is None:
-        if not _run_task(TASK_ON) or not _wait(lambda: find_vdd() is not None):
-            raise OSError("virtual display device is off and the on-task failed; rerun install-vdd.ps1")
-    return attach_vdd()
-
-
 def vdd_off() -> bool:
-    """Remove the virtual monitor: detach (remembering layout), then disable the device. True if it was on."""
-    was_on = detach_vdd()
-    if find_vdd() is not None and _run_task(TASK_OFF):
-        _wait(lambda: find_vdd() is None)
+    """Remove every virtual monitor: detach, then disable the device. True if any was on."""
+    was_on = False
+    for name in find_vdds():
+        if display_mode(name):
+            detach(name)
+            was_on = True
+    if find_vdds() and _run_task(TASK_OFF):
+        _wait(lambda: not find_vdds())
         was_on = True
     return was_on
 
 
 if __name__ == "__main__":
-    import sys
-
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     if cmd == "off":
         print("off" if vdd_off() else "already off")
     elif cmd == "on":
-        print("on", vdd_on())
-    found = find_vdd()
-    print("vdd:", found, display_mode(found[0]) if found else None)
+        enable_vdd()
+        for name in find_vdds():
+            attach(name, None)
+    for name in find_vdds():
+        print("vdd:", name, display_mode(name))
