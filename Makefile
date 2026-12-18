@@ -4,7 +4,7 @@ ARCHS := armv7
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = CTMLScreen
-CTMLScreen_FILES = src/main.m src/proto.c
+CTMLScreen_FILES = $(wildcard src/*.m) src/proto.c
 CTMLScreen_FRAMEWORKS = UIKit QuartzCore CoreGraphics ImageIO
 CTMLScreen_CFLAGS = -fobjc-arc -Wall -Werror
 
