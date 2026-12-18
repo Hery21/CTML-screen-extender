@@ -194,6 +194,15 @@ class PipeWireSource:
     """Frames of one virtual monitor as JPEG, at whatever size the monitor currently has."""
 
     def __init__(self, node_id: int, quality: int = 70) -> None:
+        self._node_id = node_id
+        self.quality = quality
+        self._last: bytes | None = None
+        self.frame_size: tuple[int, int] | None = None
+        self._hz: int | None = None
+        self._pipeline = None
+        self._start()
+
+    def _start(self) -> None:
         import gi
 
         gi.require_version("Gst", "1.0")
@@ -203,14 +212,11 @@ class PipeWireSource:
         if not Gst.is_initialized():
             Gst.init(None)
         self._pipeline = Gst.parse_launch(
-            f"pipewiresrc path={node_id} always-copy=true ! videoconvert ! video/x-raw,format=RGB ! "
+            f"pipewiresrc path={self._node_id} always-copy=true ! videoconvert ! video/x-raw,format=RGB ! "
             "appsink name=sink emit-signals=false max-buffers=1 drop=true sync=false")
         self._sink = self._pipeline.get_by_name("sink")
         self._pipeline.set_state(Gst.State.PLAYING)
-        self.quality = quality
-        self._last: bytes | None = None
-        self.frame_size: tuple[int, int] | None = None
-        self._hz: int | None = None
+        self._quiet_since = time.monotonic()
 
     def set_target(self, width: int, height: int) -> None:
         pass  # frames are sent at the monitor's own size
@@ -229,7 +235,13 @@ class PipeWireSource:
         if sample is None:
             if self._last is None:
                 raise HostError("the virtual monitor produced no frame in 5 s")
+            if time.monotonic() - self._quiet_since > 1.5:
+                # After a resize the old pipeline stalls for good; a new one on the same node works.
+                # The repaint patch makes frames arrive constantly, so a pause this long is a stall.
+                self.close()
+                self._start()
             return self._last
+        self._quiet_since = time.monotonic()
         caps = sample.get_caps().get_structure(0)
         width, height = caps.get_value("width"), caps.get_value("height")
         ok, num, den = caps.get_fraction("max-framerate")

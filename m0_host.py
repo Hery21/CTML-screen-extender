@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import sys
 import time
 
@@ -293,6 +294,11 @@ def main(argv=None) -> int:
         return 0
     if args.output is None:
         from sessions import run_auto  # sessions builds on this module
+
+        # Stop cleanly (monitors removed, layout restored) on Ctrl-C, kill, or when started in the
+        # background, where SIGINT would otherwise be ignored.
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, signal.default_int_handler)
 
         return run_auto(args)
 
