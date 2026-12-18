@@ -1,7 +1,7 @@
 # CTML Screen
 
 An iPad 3 app that shows a Windows PC's extended screen over USB, driven by
-[CTML](../xdisplay-fast-host). It replaces Splashtop's Wired XDisplay app: it listens where XDisplay
+[CTML](../README.md), the Windows host in this repository. It replaces Splashtop's Wired XDisplay app: it listens where XDisplay
 does (`127.0.0.1:6789`, reached through usbmux) and speaks the same protocol, so CTML needs no
 changes.
 
@@ -23,7 +23,7 @@ Built for the A5X (armv7, iOS 9.3.5, 1 GB RAM). Faster than XDisplay because:
 ## Build and install
 
 ```sh
-git clone --recurse-submodules <this repo> && cd ctml-ipad-client
+git clone --recurse-submodules https://github.com/Hery21/CTML-screen-extender && cd CTML-screen-extender/ipad
 python3 tests/check_proto.py      # protocol tests, against HASHI's host codecs
 ./build.sh                        # tests, then packages/*.deb for armv7
 iproxy 2222 22 &                  # SSH to the iPad over USB (libimobiledevice)
@@ -48,7 +48,7 @@ and prints what it sends back.
 | `docs/protocol.md` | The wire protocol, device side |
 | `docs/research/ipa-analysis.md` | How XDisplay 1.2.3 works and why it is slow |
 | `tools/` | Mock PC host and the IPA analysis scripts |
-| `vendor/hashi` | Host-side protocol codecs (submodule) |
+| `../vendor/hashi` | Host-side protocol codecs (the repository's submodule) |
 
 ## Limits
 

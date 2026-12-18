@@ -7,7 +7,7 @@ session on the build machine can carry on without asking again.
 
 Replace Splashtop's **Wired XDisplay** app on the user's **iPad 3** (A5X, armv7, iOS 9.3.5,
 **jailbroken**) with our own app, so the whole extended-screen setup is free of third-party code.
-The PC side is already ours: **CTML** (`../xdisplay-fast-host`, tray app "iDevice Screen Extender")
+The PC side is already ours: **CTML** (the Windows host at the root of this repository, tray app "iDevice Screen Extender")
 adds a Windows virtual monitor and streams it over USB. This app is the device side.
 
 Must also be **faster** than XDisplay on the A5X. Why XDisplay is slow and what we do instead:
@@ -28,7 +28,7 @@ screen changes. Use that as the baseline to beat.
 
 ## First steps on the build machine
 
-1. `git submodule update --init` (HASHI, needed by the tests).
+1. `git submodule update --init` at the repository root (HASHI, needed by the tests).
 2. `python3 tests/check_proto.py`. It must print `proto: ok`. This is the first real compile of
    `proto.c`; fix anything it finds test-first.
 3. Install Theos and the iOS 9.3 SDK (see `../ipad3-hello/CLAUDE.md`; on Linux the armv7 link is
@@ -55,7 +55,7 @@ Without CTML, `tools/mock_agent.py` streams numbered JPEGs to the app and prints
 | `tests/` | `check_proto.py` drives `proto_test.c` with HASHI-encoded host streams |
 | `tools/mock_agent.py` | Stand-in PC host for manual tests |
 | `tools/re/` | Scripts used to analyse the XDisplay IPA |
-| `vendor/hashi` | Host-side codecs (MIT or Apache-2.0), submodule, do not modify |
+| `../vendor/hashi` | Host-side codecs (MIT or Apache-2.0), the repository's submodule, do not modify |
 
 ## Rules
 

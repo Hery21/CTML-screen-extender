@@ -6,7 +6,7 @@ then parses every reply with HASHI's own decoders, the ones CTML uses to accept 
 
   python3 tests/check_proto.py [path/to/hashi/python]
 
-Needs a C compiler (cc, or $CC) and the HASHI submodule (git submodule update --init).
+Needs a C compiler (cc, or $CC) and the repository's HASHI submodule (git submodule update --init).
 """
 import os
 import struct

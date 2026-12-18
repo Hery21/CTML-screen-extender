@@ -8,7 +8,7 @@ Sources:
 
 - the XDisplay 1.2.3 iPad binary, decompiled with Ghidra (see [research](research/ipa-analysis.md));
 - HASHI's decode of Splashtop's Windows agent, validated byte for byte against a capture of a real
-  session with an iPad 3 (`vendor/hashi/docs/fedora-startup-handshake.md`);
+  session with an iPad 3 ([`vendor/hashi/docs/fedora-startup-handshake.md`](../../vendor/hashi/docs/fedora-startup-handshake.md));
 - a live run on 2026-12-18: CTML (which sends HASHI's sequence) streamed to the user's iPad 3 and
   iPhone 13 Pro Max running the App Store XDisplay app.
 
