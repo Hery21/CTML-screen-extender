@@ -127,12 +127,16 @@ sessions are not supported.
 ### Install
 
 ```bash
-sudo apt install usbmuxd python3-pil python3-gi python3-pystray \
-    gir1.2-gst-plugins-base-1.0 gstreamer1.0-pipewire gir1.2-ayatanaappindicator3-0.1
 git clone --recurse-submodules https://github.com/Hery21/CTML-screen-extender
 cd CTML-screen-extender
-python3 -m unittest      # offline, no device needed
+./install-linux.sh                # packages (asks for sudo if any are missing), tests, app-menu entry
+./install-linux.sh --autostart    # the same, and start CTML at login
+./install-linux.sh --uninstall    # remove the menu entry and autostart (packages stay)
 ```
+
+It is safe to re-run. Keep the folder where it is: the menu entry points into it. The packages it
+installs are `usbmuxd python3-pil python3-gi python3-pystray gir1.2-gtk-3.0 gir1.2-gstreamer-1.0
+gir1.2-gst-plugins-base-1.0 gstreamer1.0-pipewire gir1.2-ayatanaappindicator3-0.1`.
 
 `ubuntu-appindicators` (installed and on by default in Ubuntu) puts the tray icon in the top bar.
 Use a USB cable that carries data, and tap **Trust** on the device if it asks.
@@ -140,7 +144,7 @@ Use a USB cable that carries data, and tap **Trust** on the device if it asks.
 ### Use
 
 ```bash
-python3 xdisplay_tray.pyw   # tray icon in the top bar; Quit removes the screens
+python3 xdisplay_tray.pyw   # or start CTML from the app menu: tray icon in the top bar
 python3 m0_host.py          # the same in a terminal; Ctrl-C stops it
 ```
 
@@ -237,6 +241,7 @@ Windows desktop ──▶ virtual monitor (MttVDD driver) ──▶ DXGI capture
 | `m0_host.py` | One protocol session; also the CLI (`--help`) |
 | `windows_capture.py` | Windows: DXGI capture with the pointer painted in |
 | `linux_screens.py`, `linux_flicker.py` | Linux: Mutter virtual monitors, PipeWire capture, pointer repaint |
+| `install-linux.sh` | Linux: installs packages, runs the tests, adds the app-menu entry |
 | `layouts.py` | The log folder and each device's remembered screen layout |
 | `sessions.py` | One session per device, and the supervisor |
 | `screens.py` | One monitor per device, remembered layouts, pausable capture |
