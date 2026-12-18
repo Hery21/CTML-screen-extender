@@ -95,6 +95,7 @@ Offered modes, at 60, 90 and 120 Hz:
 | --- | --- |
 | Landscape | 3840x2160, 2560x1440, **2208x1244** (iPhone native), 1920x1080, 1600x900, 1280x720, 1104x622, 1024x576, 960x540, 854x480 |
 | Portrait | 1244x2208, 1080x1920, 900x1600, 720x1280, 622x1104, 576x1024, 540x960 |
+| 4:3 (iPad) | **2048x1536** (iPad 3 native), 1600x1200, 1280x960, 1024x768, and portrait 1536x2048, 768x1024 |
 
 Lower sizes make everything bigger on the device and send less data per frame.
 

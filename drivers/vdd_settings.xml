@@ -121,6 +121,37 @@
             <height>960</height>
             <refresh_rate>60</refresh_rate>
         </resolution>
+        <!-- 4:3 for iPads; 2048x1536 is the iPad 3's native size. Then portrait. -->
+        <resolution>
+            <width>2048</width>
+            <height>1536</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>1600</width>
+            <height>1200</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>1280</width>
+            <height>960</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>1024</width>
+            <height>768</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>1536</width>
+            <height>2048</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>768</width>
+            <height>1024</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
     </resolutions>
 
     <!-- === LOGGING CONFIGURATION === -->
