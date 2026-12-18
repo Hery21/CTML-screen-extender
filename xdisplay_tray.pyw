@@ -91,7 +91,9 @@ def main() -> int:
 
     def set_status(kind: str, text: str) -> None:
         state["text"] = text
-        icon.icon = _icon_image(kind)
+        if kind != state.get("kind"):  # each icon change writes a file the shell reads: not for no reason
+            state["kind"] = kind
+            icon.icon = _icon_image(kind)
         icon.title = f"{APP}: {text}"[:127]  # tooltip length limit
         icon.update_menu()
 

@@ -21,9 +21,10 @@ class FakeMonitor:
 class FakeDisplay:
     """Mutter's monitors: connector -> {x, y, width, height, hz}, and what was applied."""
 
-    def __init__(self):
+    def __init__(self, refuse=None):
         self.monitors = {}
-        self.applied = []
+        self.arranged = []  # (real layout, {connector: wanted layout or None}) per call
+        self.refuse = refuse  # a layout the display will not take
 
     def connectors(self):
         return set(self.monitors)
@@ -34,9 +35,13 @@ class FakeDisplay:
     def current(self, connector):
         return self.monitors.get(connector)
 
-    def apply(self, connector, layout):
-        self.applied.append((connector, layout))
-        self.monitors[connector] = dict(layout)
+    def arrange(self, real, wanted):
+        self.arranged.append((real, dict(wanted)))
+        if self.refuse is not None and self.refuse in wanted.values():
+            raise OSError("would overlap")
+        for connector, layout in wanted.items():
+            if layout:
+                self.monitors[connector] = dict(layout)
 
 
 class FakeMutter:
@@ -61,6 +66,9 @@ class FakeLayout:
     def __init__(self):
         self.saved = 0
         self.restored = 0
+
+    def config(self):
+        return "REAL"
 
     def save(self):
         self.saved += 1
@@ -153,10 +161,13 @@ class MutterScreensTest(unittest.TestCase):
         s.sync([])
         self.assertFalse(flicker.running)
 
-    def test_a_new_device_gets_mutters_defaults(self):
+    def test_every_change_sets_the_whole_arrangement_ourselves(self):
         s, mutter, _ = screens()
         s.sync(["a"])
-        self.assertEqual(mutter.display.applied, [])
+        s.sync(["a", "b"])
+        self.assertEqual([(r, sorted(w)) for r, w in mutter.display.arranged],
+                         [("REAL", ["Meta-0"]), ("REAL", ["Meta-0", "Meta-1"])])
+        self.assertIsNone(mutter.display.arranged[1][1]["Meta-1"])  # nothing remembered for b yet
 
     def test_a_returning_device_gets_its_size_and_place_back(self):
         s, mutter, _ = screens()
@@ -164,20 +175,27 @@ class MutterScreensTest(unittest.TestCase):
         mutter.display.monitors["Meta-0"].update(x=10, y=20, width=1280, height=720)
         s.sync([])  # unplugged: what the user set is saved
         s.sync(["a"])
-        self.assertEqual(mutter.display.applied,
-                         [("Meta-1", {"x": 10, "y": 20, "width": 1280, "height": 720, "hz": 60})])
+        self.assertEqual(mutter.display.arranged[-1],
+                         ("REAL", {"Meta-1": {"x": 10, "y": 20, "width": 1280, "height": 720, "hz": 60}}))
 
     def test_each_device_gets_back_its_own_layout(self):
         s, mutter, _ = screens()
         s.sync(["a", "b"])
         mutter.display.monitors["Meta-1"].update(width=1024, height=768)
-        s.sync(["b"])  # a leaves, b is saved too
-        s.sync(["b", "a"])
-        mutter.display.applied.clear()
         s.sync([])
         s.sync(["b"])
-        self.assertEqual([c for c, _ in mutter.display.applied], ["Meta-3"])
-        self.assertEqual(mutter.display.applied[0][1]["width"], 1024)
+        wanted = mutter.display.arranged[-1][1]
+        self.assertEqual(wanted["Meta-2"]["width"], 1024)
+
+    def test_a_layout_the_display_refuses_falls_back_to_defaults(self):
+        s, mutter, _ = screens()
+        s.sync(["a"])
+        bad = dict(mutter.display.monitors["Meta-0"], x=-5000)
+        mutter.display.monitors["Meta-0"].update(x=-5000)
+        s.sync([])
+        mutter.display.refuse = mutter.display.monitors["Meta-0"]
+        s.sync(["a"])  # must not raise
+        self.assertEqual(mutter.display.arranged[-1][1], {"Meta-1": None})
 
     def test_names_identify_the_monitor_to_capture(self):
         s, mutter, _ = screens()

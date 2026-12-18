@@ -27,7 +27,7 @@ class MutterScreens:
     """Matches virtual monitors to devices. Same contract as the Windows `Screens`."""
 
     def __init__(self, mutter, layout, flicker, display) -> None:
-        self._display = display  # .connectors(), .new_connector(before), .current(c), .apply(c, layout)
+        self._display = display  # .connectors(), .new_connector(before), .current(c), .arrange(real, wanted)
         self._flicker = flicker  # .start() / .stop(): makes Mutter repaint, so the pointer is in the frames
         self._mutter = mutter  # .open() -> monitor with .node_id and .close()
         self._layout = layout  # .save() / .restore() of the real monitors' arrangement
@@ -37,12 +37,13 @@ class MutterScreens:
     def sync(self, serials: list[str]) -> dict[str, str]:
         """Give each serial a monitor, keeping the ones it already has. Returns serial -> name."""
         self._remember()  # before anything moves: the size and place the user gave each screen
-        gone = [s for s in self._monitors if s not in serials]
-        for serial in gone:
+        changed = False
+        for serial in [s for s in self._monitors if s not in serials]:
             self._monitors.pop(serial).close()
             self._connectors.pop(serial, None)
+            changed = True
         if not serials:
-            if gone:
+            if changed:
                 self._flicker.stop()
                 self._layout.restore()  # Mutter moves the real monitors about; put them back
             return {}
@@ -56,22 +57,29 @@ class MutterScreens:
             try:
                 self._monitors[serial] = self._mutter.open()
                 self._connectors[serial] = self._display.new_connector(before)
+                changed = True
             except (OSError, RuntimeError, KeyError) as exc:
                 if serial in self._monitors:
                     self._monitors.pop(serial).close()
                 print(f"no virtual monitor for a device ({exc}).")
-                continue
-            saved = layouts.load_layouts().get(serial)
-            if saved:
-                try:
-                    self._display.apply(self._connectors[serial], saved)
-                except (OSError, RuntimeError) as exc:  # e.g. it would overlap a screen that moved
-                    print(f"could not restore a device's screen layout ({exc}).")
         if not self._monitors:
             self._flicker.stop()
             self._layout.restore()
             raise OSError("Mutter would not create a virtual monitor")
+        if changed:
+            self._arrange()
         return {serial: serial for serial in serials if serial in self._monitors}
+
+    def _arrange(self) -> None:
+        """Set every screen ourselves: Mutter's own pick for a new set of monitors can be a stale one."""
+        saved = layouts.load_layouts()
+        wanted = {c: saved.get(serial) for serial, c in self._connectors.items()}
+        for attempt in (wanted, dict.fromkeys(wanted)):  # then without the remembered layouts
+            try:
+                self._display.arrange(self._layout.config(), attempt)
+                return
+            except (OSError, RuntimeError) as exc:
+                print(f"could not set the screen layout ({exc}).")
 
     def _remember(self) -> None:
         saved = layouts.load_layouts()
@@ -220,25 +228,42 @@ class MutterDisplay:
                 return {"x": x, "y": y, "width": mode[1], "height": mode[2], "hz": round(mode[3])}
         return None
 
-    def apply(self, connector: str, layout: dict) -> None:
+    def arrange(self, real: list, wanted: dict) -> None:
+        """The real monitors as `real`, then each virtual one at its wanted layout (None: the next free
+        place to the right, at the first size). Retried: Mutter may change under us while it settles."""
+        for attempt in range(4):
+            try:
+                return self._arrange_once(real, wanted)
+            except OSError as exc:
+                if "stale" not in str(exc) or attempt == 3:
+                    raise
+                time.sleep(0.5)
+
+    def _arrange_once(self, real: list, wanted: dict) -> None:
         from gi.repository import GLib
 
         serial, monitors, logical, _ = self._state()
-        config = []
-        for x, y, scale, transform, primary, members, _ in logical:
-            parts = []
-            for spec in members:
-                modes = next(m[1] for m in monitors if m[0][0] == spec[0])
-                if spec[0] == connector:
-                    want = [m for m in modes if (m[1], m[2]) == (layout["width"], layout["height"])]
-                    if not want:
-                        raise OSError(f"no {layout['width']}x{layout['height']} mode")
-                    mode = min(want, key=lambda m: abs(m[3] - (layout.get("hz") or 60)))[0]
-                    x, y = layout["x"], layout["y"]
-                else:
-                    mode = next(m[0] for m in modes if m[6].get("is-current"))
-                parts.append((spec[0], mode, {}))
-            config.append((x, y, scale, transform, primary, parts))
+        modes = {m[0][0]: m[1] for m in monitors}
+        config, right = [], 0
+        for x, y, scale, transform, primary, members in real:
+            if all(c in modes for c, _, _ in members):
+                config.append((x, y, scale, transform, primary, members))
+                size = next(m for m in modes[members[0][0]] if m[0] == members[0][1])
+                right = max(right, x + size[1])
+        for connector in sorted(wanted):
+            if connector not in modes:
+                continue
+            layout = wanted[connector]
+            size = (layout["width"], layout["height"]) if layout else SIZES[0]
+            offered = [m for m in modes[connector] if (m[1], m[2]) == size]
+            if not offered:  # a size that is no longer on the list
+                layout, size = None, SIZES[0]
+                offered = [m for m in modes[connector] if (m[1], m[2]) == size]
+            hz = (layout or {}).get("hz") or REFRESH_HZ
+            mode = min(offered, key=lambda m: abs(m[3] - hz))[0]
+            x, y = (layout["x"], layout["y"]) if layout else (right, 0)
+            right = max(right, x + size[0])
+            config.append((x, y, 1.0, 0, False, [(connector, mode, {})]))
         try:
             self._bus.call_sync(*_CONFIG, "ApplyMonitorsConfig", GLib.Variant(
                 "(uua(iiduba(ssa{sv}))a{sv})", (serial, 1, config, {})), None, 0, -1, None)
@@ -272,6 +297,9 @@ class RealLayout:
                 modes = next(m[1] for m in monitors if m[0][0] == spec[0])
                 parts.append((spec[0], next(m[0] for m in modes if m[6].get("is-current")), {}))
             self._saved.append((x, y, scale, transform, primary, parts))
+
+    def config(self) -> list:
+        return self._saved or []
 
     def restore(self) -> None:
         from gi.repository import GLib
