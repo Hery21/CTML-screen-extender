@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 from display_ctl import vdd_off
 from m0_host import HostError, M0Host, WindowsScreenSource
@@ -70,14 +71,18 @@ class Supervisor:
     every open capture, so it pauses all of them first.
     """
 
-    def __init__(self, screens, open_sources, list_serials, make_session, status) -> None:
+    def __init__(self, screens, open_sources, list_serials, make_session, status,
+                 clock=time.monotonic) -> None:
         self._screens = screens
         self._open_sources = open_sources  # (monitor names) -> {name: source}
         self._list_serials = list_serials
         self._make_session = make_session  # (serial) -> Session
         self._status = status
         self._sessions: dict[str, Session] = {}
-        self._shown: list | None = []  # (serial, connection) pairs that have screens; None = redo
+        self._shown: list = []  # (serial, connection) pairs screens were last set up for
+        self._clock = clock
+        self._retry_at: float | None = None  # when to redo a setup that came up short
+        self._retry_delay = 0.0
 
     def tick(self) -> None:
         try:
@@ -94,21 +99,30 @@ class Supervisor:
                 self._sessions[serial] = self._make_session(serial)
                 self._sessions[serial].start()
 
-        earlier = [serial for serial, _ in self._shown or []]
+        earlier = [serial for serial, _ in self._shown]
         live = [serial for serial, session in self._sessions.items() if session.live]
         live.sort(key=lambda s: earlier.index(s) if s in earlier else len(earlier))
         wanted = [(serial, self._sessions[serial].connections) for serial in live]
         if wanted != self._shown:
+            self._retry_delay = 0.0  # a new situation: start the pauses over
+            self._show(wanted)
+        elif self._retry_at is not None and self._clock() >= self._retry_at:
             self._show(wanted)
 
+    def _retry_later(self) -> None:
+        # growing pauses: each attempt blinks the screens that do work
+        self._retry_delay = min(max(self._retry_delay * 2, 2.0), 30.0)
+        self._retry_at = self._clock() + self._retry_delay
+
     def _show(self, wanted: list) -> None:
+        self._shown, self._retry_at = wanted, None
         for session in self._sessions.values():
             session.slot.pause()
         try:
             names = self._screens.sync([serial for serial, _ in wanted])
             sources = self._open_sources(list(names.values())) if names else {}
         except (OSError, HostError) as exc:
-            self._shown = None
+            self._retry_later()
             print(f"could not set up screens ({exc}).")
             self._status("error", f"Screen setup failed: {exc}"[:100])
             return
@@ -116,8 +130,8 @@ class Supervisor:
             session = self._sessions[serial]
             session.slot.resume(sources[name])
             session.ready.set()
-        self._shown = wanted
         if len(names) < len(wanted):
+            self._retry_later()
             text = f"Only {len(names)} of {len(wanted)} screens could be created"
             print(text)
             self._status("error", text)

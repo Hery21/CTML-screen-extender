@@ -49,12 +49,14 @@ class SupervisorTest(unittest.TestCase):
         self.statuses = []
         self.live = True
         self.screens = FakeScreens()
+        self.now = 0.0
         self.supervisor = Supervisor(
             self.screens,
             lambda names: {name: FakeSource() for name in names},
             self.list_serials,
             self.make_session,
-            lambda kind, text: self.statuses.append((kind, text)))
+            lambda kind, text: self.statuses.append((kind, text)),
+            clock=lambda: self.now)
 
     def list_serials(self):
         if isinstance(self.devices, Exception):
@@ -108,6 +110,7 @@ class SupervisorTest(unittest.TestCase):
         self.plug("a")
         self.assertEqual(self.statuses[-1][0], "error")
         self.assertFalse(self.made["a"].ready.is_set())
+        self.now = 2
         self.plug("a")
         self.assertTrue(self.made["a"].ready.is_set())
 
@@ -117,6 +120,21 @@ class SupervisorTest(unittest.TestCase):
         self.assertTrue(self.made["a"].ready.is_set())
         self.assertFalse(self.made["b"].ready.is_set())
         self.assertEqual(self.statuses[-1][0], "error")
+
+    def test_missing_screen_is_retried_with_growing_pauses(self):
+        self.screens.limit = 1
+        self.plug("a", "b")
+        attempts = []
+        for self.now in range(1, 121):
+            before = len(self.screens.synced)
+            self.plug("a", "b")
+            if len(self.screens.synced) > before:
+                attempts.append(int(self.now))
+        self.assertEqual(attempts, [2, 6, 14, 30, 60, 90, 120])
+        self.screens.limit = 8
+        self.now = 150
+        self.plug("a", "b")
+        self.assertTrue(self.made["b"].ready.is_set())
 
     def test_usbmux_failure_removes_screens(self):
         self.plug("a")

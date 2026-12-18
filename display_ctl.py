@@ -89,8 +89,14 @@ def load_layouts() -> dict[str, dict]:
     if not isinstance(data, dict):
         return {}
     if "x" in data:
-        return {"": data}
-    return {serial: layout for serial, layout in data.items() if isinstance(layout, dict)}
+        data = {"": data}
+    return {serial: layout for serial, layout in data.items() if _is_layout(layout)}
+
+
+def _is_layout(layout) -> bool:
+    return (isinstance(layout, dict)
+            and all(isinstance(layout.get(key), int) for key in ("x", "y", "width", "height"))
+            and isinstance(layout.get("hz"), (int, type(None))))
 
 
 def save_layouts(layouts: dict[str, dict]) -> None:

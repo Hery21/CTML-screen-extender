@@ -32,9 +32,10 @@ class Screens:
         if len(display.find_vdds()) != len(serials):
             try:
                 display.set_vdd_count(len(serials))
-            except OSError:
+            except OSError as exc:
                 if not display.find_vdds():
                     raise
+                print(f"monitor count not changed ({exc}).")
         names = display.find_vdds()
         self._assigned = dict(zip(serials, names))
         for serial, name in self._assigned.items():

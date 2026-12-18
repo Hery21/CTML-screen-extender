@@ -23,6 +23,7 @@ import argparse
 import io
 import os
 import sys
+import threading
 import time
 
 # HASHI's pure codecs — byte-exact, derived from the same SWXDAgent.exe.
@@ -40,6 +41,11 @@ WINDOWS_USBMUX_PORT = 27015
 
 class HostError(RuntimeError):
     pass
+
+
+#: dxcam shares one D3D11 immediate context per GPU across all cameras, and that
+#: context is not thread safe: every call that touches it holds this.
+_CAPTURE_LOCK = threading.Lock()
 
 
 def _cursor_state():
@@ -142,7 +148,8 @@ class WindowsScreenSource:
     def _refresh_background(self) -> None:
         from PIL import Image
 
-        frame = self._cam.grab()  # non-blocking: None when the desktop is unchanged
+        with _CAPTURE_LOCK:
+            frame = self._cam.grab()  # non-blocking: None when the desktop is unchanged
         if frame is not None:
             h, w = frame.shape[:2]
             self._bg = Image.frombuffer("RGB", (w, h), frame.tobytes(), "raw", "BGRX")
@@ -182,7 +189,8 @@ class WindowsScreenSource:
         return buf.getvalue()
 
     def close(self) -> None:
-        self._cam.release()
+        with _CAPTURE_LOCK:
+            self._cam.release()
 
 
 class M0Host:

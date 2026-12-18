@@ -34,7 +34,8 @@ class LayoutTest(unittest.TestCase):
 
     def test_missing_or_corrupt_file_is_empty(self):
         self.assertEqual(display_ctl.load_layouts(), {})
-        for text in ("{oops", "[1]", '{"a": 5}'):
+        for text in ("{oops", "[1]", '{"a": 5}', '{"a": {"x": 1}}', '{"x": 1}',
+                     '{"a": {"x": "left", "y": 0, "width": 1, "height": 1}}'):
             with self.subTest(text=text):
                 self.write(text)
                 self.assertEqual(display_ctl.load_layouts(), {})
