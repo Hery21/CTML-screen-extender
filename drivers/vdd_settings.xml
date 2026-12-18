@@ -29,18 +29,29 @@
     </global>
 
     <resolutions>
-        <!-- Device is ~16:9 (2208x1244). Lower sizes = bigger UI and less data per frame.
-             Each size is offered at every <g_refresh_rate> above. -->
-        <!-- Device native, landscape (no scaling) -->
+        <!-- Lower sizes = bigger UI and less data per frame. Each size is offered at every
+             <g_refresh_rate> above. -->
+        <!-- Landscape, largest first -->
+        <resolution>
+            <width>3840</width>
+            <height>2160</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>2560</width>
+            <height>1440</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <!-- iPhone native -->
         <resolution>
             <width>2208</width>
             <height>1244</height>
             <refresh_rate>60</refresh_rate>
         </resolution>
-        <!-- Device native, portrait -->
+        <!-- iPad 3 native (4:3) -->
         <resolution>
-            <width>1244</width>
-            <height>2208</height>
+            <width>2048</width>
+            <height>1536</height>
             <refresh_rate>60</refresh_rate>
         </resolution>
         <resolution>
@@ -50,7 +61,17 @@
         </resolution>
         <resolution>
             <width>1600</width>
+            <height>1200</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>1600</width>
             <height>900</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>1280</width>
+            <height>960</height>
             <refresh_rate>60</refresh_rate>
         </resolution>
         <resolution>
@@ -59,35 +80,13 @@
             <refresh_rate>60</refresh_rate>
         </resolution>
         <resolution>
-            <width>2560</width>
-            <height>1440</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <resolution>
-            <width>3840</width>
-            <height>2160</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <!-- Portrait 16:9 -->
-        <resolution>
-            <width>1080</width>
-            <height>1920</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <resolution>
-            <width>900</width>
-            <height>1600</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <resolution>
-            <width>720</width>
-            <height>1280</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <!-- Lower, landscape: half the device's native size, then smaller 16:9 -->
-        <resolution>
             <width>1104</width>
             <height>622</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>1024</width>
+            <height>768</height>
             <refresh_rate>60</refresh_rate>
         </resolution>
         <resolution>
@@ -105,7 +104,39 @@
             <height>480</height>
             <refresh_rate>60</refresh_rate>
         </resolution>
-        <!-- Lower, portrait -->
+        <!-- Portrait, largest first -->
+        <!-- iPad 3 native (4:3) -->
+        <resolution>
+            <width>1536</width>
+            <height>2048</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <!-- iPhone native -->
+        <resolution>
+            <width>1244</width>
+            <height>2208</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>1080</width>
+            <height>1920</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>900</width>
+            <height>1600</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>768</width>
+            <height>1024</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>720</width>
+            <height>1280</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
         <resolution>
             <width>622</width>
             <height>1104</height>
@@ -119,37 +150,6 @@
         <resolution>
             <width>540</width>
             <height>960</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <!-- 4:3 for iPads; 2048x1536 is the iPad 3's native size. Then portrait. -->
-        <resolution>
-            <width>2048</width>
-            <height>1536</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <resolution>
-            <width>1600</width>
-            <height>1200</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <resolution>
-            <width>1280</width>
-            <height>960</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <resolution>
-            <width>1024</width>
-            <height>768</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <resolution>
-            <width>1536</width>
-            <height>2048</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <resolution>
-            <width>768</width>
-            <height>1024</height>
             <refresh_rate>60</refresh_rate>
         </resolution>
     </resolutions>

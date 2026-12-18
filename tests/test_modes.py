@@ -25,6 +25,11 @@ class ModeListTest(unittest.TestCase):
         # past about 70 the driver silently creates no monitor (119 failed, 70 worked)
         self.assertLessEqual(len(self.sizes) * len(self.rates), 70)
 
+    def test_lists_landscape_then_portrait_each_largest_first(self):
+        landscape = [s for s in self.sizes if s[0] > s[1]]
+        portrait = [s for s in self.sizes if s[0] < s[1]]
+        self.assertEqual(self.sizes, sorted(landscape, reverse=True) + sorted(portrait, reverse=True))
+
     def test_lists_no_size_twice(self):
         self.assertEqual(len(self.sizes), len(set(self.sizes)))
 
