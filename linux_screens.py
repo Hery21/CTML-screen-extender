@@ -103,6 +103,10 @@ class VirtualMonitor:
         from gi.repository import Gio, GLib
 
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        # A private context: the tray's Gtk loop owns the default one, in another thread.
+        context = GLib.MainContext.new()
+        context.push_thread_default()
+        self._context = context
 
         def proxy(name, path, iface):
             return Gio.DBusProxy.new_sync(bus, Gio.DBusProxyFlags.NONE, None, name, path, iface, None)
@@ -127,7 +131,7 @@ class VirtualMonitor:
                 0, -1, None).unpack()[0]
             self.stream_path = stream_path
             stream = proxy(g.SCREEN_CAST_BUS_NAME, stream_path, g.SCREEN_CAST_STREAM_IFACE)
-            loop, found = GLib.MainLoop(), []
+            loop, found = GLib.MainLoop(context), []
 
             def on_signal(_proxy, _sender, signal, params):
                 if signal == "PipeWireStreamAdded":
@@ -137,8 +141,11 @@ class VirtualMonitor:
             handler = stream.connect("g-signal", on_signal)
             try:  # subscribed before Start, so the node id cannot be missed
                 self._remote.call_sync("Start", None, 0, -1, None)
-                GLib.timeout_add_seconds(10, loop.quit)
+                timeout = GLib.timeout_source_new_seconds(10)
+                timeout.set_callback(lambda *_: loop.quit())
+                timeout.attach(context)
                 loop.run()
+                timeout.destroy()
             finally:
                 stream.disconnect(handler)
             if not found:
@@ -147,6 +154,8 @@ class VirtualMonitor:
         except Exception:
             self.close()
             raise
+        finally:
+            context.pop_thread_default()
 
     def close(self) -> None:
         try:

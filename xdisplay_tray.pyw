@@ -25,6 +25,8 @@ _log = open(os.path.join(DATA_DIR, "check.log" if CHECK else "xdisplay.log"), "w
             encoding="utf-8", buffering=1)
 sys.stdout = sys.stderr = _log
 
+if sys.platform != "win32":
+    os.environ.setdefault("PYSTRAY_BACKEND", "appindicator")  # the only one GNOME shows
 import pystray  # noqa: E402
 
 from app_icon import draw as _icon_image  # noqa: E402
@@ -36,18 +38,21 @@ APP = "CTML"
 def check() -> int:
     """Capture one frame of the primary monitor and exit; proves a packaged build is complete."""
     try:
-        import ctypes.wintypes
+        if sys.platform == "win32":
+            import ctypes.wintypes
 
-        import display_ctl
-        from windows_capture import WindowsScreenSource, _dxgi_outputs
+            import display_ctl
+            from windows_capture import WindowsScreenSource, _dxgi_outputs
 
-        dd = display_ctl.DISPLAY_DEVICEW()
-        dd.cb = ctypes.sizeof(dd)
-        ctypes.windll.user32.EnumDisplayDevicesW(None, 0, ctypes.byref(dd), 0)
-        print("primary", dd.DeviceName, _dxgi_outputs([dd.DeviceName]))
-        source = WindowsScreenSource(output=dd.DeviceName)
-        print("CHECK OK", len(source.next_payload()), "bytes", source.frame_size)
-        source.close()
+            dd = display_ctl.DISPLAY_DEVICEW()
+            dd.cb = ctypes.sizeof(dd)
+            ctypes.windll.user32.EnumDisplayDevicesW(None, 0, ctypes.byref(dd), 0)
+            print("primary", dd.DeviceName, _dxgi_outputs([dd.DeviceName]))
+            source = WindowsScreenSource(output=dd.DeviceName)
+            print("CHECK OK", len(source.next_payload()), "bytes", source.frame_size)
+            source.close()
+        else:
+            import linux_screens  # noqa: F401  (imports the Mutter and GStreamer side)
         import io
 
         import hashi_usbmux
@@ -65,10 +70,21 @@ def main() -> int:
     if CHECK:
         return check()
     # One copy only: two hosts would fight over the device and the virtual monitor.
-    ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\iDeviceScreenExtender")
-    if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
-        ctypes.windll.user32.MessageBoxW(None, f"{APP} is already running (see the tray).", APP, 0x40)
-        return 0
+    if sys.platform == "win32":
+        ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\iDeviceScreenExtender")
+        if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            ctypes.windll.user32.MessageBoxW(None, f"{APP} is already running (see the tray).", APP, 0x40)
+            return 0
+    else:
+        import fcntl
+
+        global _lock  # kept open for the life of the process
+        _lock = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "ctml.lock"), "w")
+        try:
+            fcntl.flock(_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print(f"{APP} is already running (see the top bar).")
+            return 0
 
     stop = threading.Event()
     state = {"text": "Starting"}
