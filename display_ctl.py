@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 
+VDD_PIPE = r"\\.\pipe\MTTVirtualDisplayPipe"
 VDD_DEVICE_STRING = "Virtual Display Driver"  # EnumDisplayDevices DeviceString of MttVDD
 # Where the log and remembered layout go. An installed (frozen) copy sits in Program Files, read-only.
 DATA_DIR = (os.path.join(os.environ["LOCALAPPDATA"], "iDeviceScreenExtender") if getattr(sys, "frozen", False)
@@ -89,6 +90,91 @@ def _apply(device_name: str, dm: DEVMODEW) -> None:
     rc = _user32.ChangeDisplaySettingsExW(None, None, None, 0, None)  # commit
     if rc != 0:
         raise OSError(f"applying display change failed: {rc}")
+
+
+def load_layouts() -> dict[str, dict]:
+    """Device serial -> {x, y, width, height, hz}. A pre-multi-device file is one layout under ""."""
+    try:
+        with open(_MODE_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    if "x" in data:
+        return {"": data}
+    return {serial: layout for serial, layout in data.items() if isinstance(layout, dict)}
+
+
+def save_layouts(layouts: dict[str, dict]) -> None:
+    with open(_MODE_FILE, "w", encoding="utf-8") as f:
+        json.dump(layouts, f)
+
+
+def find_vdds() -> list[str]:
+    """Names of the virtual outputs that have a monitor under them; names change on driver reload."""
+    names, i = [], 0
+    while True:
+        dd = DISPLAY_DEVICEW()
+        dd.cb = ctypes.sizeof(DISPLAY_DEVICEW)
+        if not _user32.EnumDisplayDevicesW(None, i, ctypes.byref(dd), 0):
+            return names
+        if dd.DeviceString == VDD_DEVICE_STRING:
+            monitor = DISPLAY_DEVICEW()
+            monitor.cb = ctypes.sizeof(DISPLAY_DEVICEW)
+            if _user32.EnumDisplayDevicesW(dd.DeviceName, 0, ctypes.byref(monitor), 0):
+                names.append(dd.DeviceName)
+        i += 1
+
+
+def set_vdd_count(n: int, timeout_s: float = 15) -> None:
+    """Ask the driver for n monitors (it reloads, so all of them blink) and wait for them."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            with open(VDD_PIPE, "r+b", buffering=0) as pipe:
+                pipe.write(f"SETDISPLAYCOUNT {n}".encode("utf-16-le"))
+                try:
+                    while pipe.read(4096):
+                        pass
+                except OSError:
+                    pass  # the driver closes the pipe as it reloads
+            break
+        except OSError as exc:  # the pipe appears a moment after the device is enabled
+            if time.monotonic() > deadline:
+                raise OSError(f"virtual display control pipe unavailable: {exc}") from exc
+            time.sleep(0.25)
+    if not _wait(lambda: len(find_vdds()) == n, max(deadline - time.monotonic(), 1)):
+        raise OSError(f"virtual display driver gave {len(find_vdds())} monitors, wanted {n}")
+
+
+def enable_vdd() -> None:
+    """Make the virtual display device exist (via the elevated on-task)."""
+    if not find_vdds():
+        if not _run_task(TASK_ON) or not _wait(lambda: bool(find_vdds())):
+            raise OSError("virtual display device is off and the on-task failed; rerun install-vdd.ps1")
+
+
+def attach(name: str, layout: dict | None, default_size: tuple[int, int] = (2208, 1244)) -> None:
+    """Put a monitor on the desktop at its layout, or right of the desktop if it has none."""
+    if not layout:
+        SM_XVIRTUALSCREEN, SM_CXVIRTUALSCREEN = 76, 78
+        right = _user32.GetSystemMetrics(SM_XVIRTUALSCREEN) + _user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
+        layout = {"x": right, "y": 0, "width": default_size[0], "height": default_size[1], "hz": 60}
+    dm = _new_devmode()
+    dm.dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT
+    struct.pack_into("<ii", dm.dmUnion, 0, int(layout["x"]), int(layout["y"]))
+    dm.dmPelsWidth, dm.dmPelsHeight = int(layout["width"]), int(layout["height"])
+    if layout.get("hz"):
+        dm.dmFields |= DM_DISPLAYFREQUENCY
+        dm.dmDisplayFrequency = int(layout["hz"])
+    _apply(name, dm)
+
+
+def detach(name: str) -> None:
+    dm = _new_devmode()
+    dm.dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT  # 0x0 size at 0,0 = detach
+    _apply(name, dm)
 
 
 def detach_vdd() -> bool:
