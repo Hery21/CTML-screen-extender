@@ -39,12 +39,12 @@ def check() -> int:
         import ctypes.wintypes
 
         import display_ctl
-        from m0_host import WindowsScreenSource, _dxgi_output_index
+        from m0_host import WindowsScreenSource, _dxgi_outputs
 
         dd = display_ctl.DISPLAY_DEVICEW()
         dd.cb = ctypes.sizeof(dd)
         ctypes.windll.user32.EnumDisplayDevicesW(None, 0, ctypes.byref(dd), 0)
-        print("primary", dd.DeviceName, _dxgi_output_index(dd.DeviceName))
+        print("primary", dd.DeviceName, _dxgi_outputs([dd.DeviceName]))
         source = WindowsScreenSource(output=dd.DeviceName)
         print("CHECK OK", len(source.next_payload()), "bytes", source.frame_size)
         source.close()

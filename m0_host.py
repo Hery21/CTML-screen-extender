@@ -77,11 +77,12 @@ def _draw_pointer(img, x: int, y: int) -> None:
     ImageDraw.Draw(img).polygon(pts, fill=(255, 255, 255), outline=(0, 0, 0))
 
 
-def _dxgi_output_index(device_name: str, wait_s: float = 5.0) -> tuple[int, int]:
-    """DXGI (adapter, output) index of a display such as \\\\.\\DISPLAY42, re-enumerating monitors.
+def _dxgi_outputs(device_names: list[str], wait_s: float = 5.0) -> dict[str, tuple[int, int]]:
+    """DXGI (adapter, output) index of each display such as \\\\.\\DISPLAY42, re-enumerating monitors.
 
     dxcam lists outputs once at import; a monitor attached later is invisible until
-    its factory is rebuilt. shortcut: pokes dxcam internals (0.3.0); recheck on upgrade.
+    its factory is rebuilt, which invalidates every open capture: close them first.
+    shortcut: pokes dxcam internals (0.3.0); recheck on upgrade.
     """
     import dxcam
 
@@ -91,12 +92,14 @@ def _dxgi_output_index(device_name: str, wait_s: float = 5.0) -> tuple[int, int]
         old.clean_up()
         type(old)._instances.pop(type(old), None)  # Singleton cache
         factory = dxcam.__dict__["__factory"] = type(old)()
-        for adapter, outputs in enumerate(factory.outputs):  # laptops often have two GPUs
-            for idx, out in enumerate(outputs):
-                if out.desc.DeviceName == device_name:
-                    return adapter, idx
+        found = {out.desc.DeviceName: (adapter, idx)
+                 for adapter, outputs in enumerate(factory.outputs)  # laptops often have two GPUs
+                 for idx, out in enumerate(outputs)}
+        missing = [name for name in device_names if name not in found]
+        if not missing:
+            return {name: found[name] for name in device_names}
         if time.monotonic() > deadline:
-            raise HostError(f"{device_name} did not appear as a capturable monitor")
+            raise HostError(f"{', '.join(missing)} did not appear as a capturable monitor")
         time.sleep(0.25)
 
 
@@ -111,18 +114,27 @@ class WindowsScreenSource:
     Frames go out at native monitor size; the device scales them.
     """
 
-    def __init__(self, quality: int = 75, cursor: bool = True, output: int | str = 0) -> None:
+    def __init__(self, quality: int = 75, cursor: bool = True,
+                 output: int | str | tuple[int, int] = 0) -> None:
         import dxcam
 
-        # output: DXGI index (0 = primary) or a device name such as \\.\DISPLAY42.
+        # output: DXGI index (0 = primary), a device name such as \\.\DISPLAY42, or (adapter, index).
         adapter = 0
         if isinstance(output, str):
-            adapter, output = _dxgi_output_index(output)
+            output = _dxgi_outputs([output])[output]
+        if isinstance(output, tuple):
+            adapter, output = output
         self._cam = dxcam.create(device_idx=adapter, output_idx=output, output_color="BGRA")  # native: no OpenCV
         self._device = self._cam._output.desc.DeviceName  # e.g. \\.\DISPLAY38
         self._bg = None  # last desktop image (PIL RGB), cursor-free
         self.quality = quality
         self.cursor = cursor
+
+    @classmethod
+    def open_all(cls, names: list[str], quality: int, cursor: bool) -> dict[str, "WindowsScreenSource"]:
+        """Capture several monitors at once; one enumeration, so none invalidates another."""
+        where = _dxgi_outputs(names)
+        return {name: cls(quality, cursor, where[name]) for name in names}
 
     def set_target(self, width: int, height: int) -> None:
         pass  # frames are sent at native size; kept for the host's interface
