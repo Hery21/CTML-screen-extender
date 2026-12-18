@@ -200,7 +200,8 @@ class M0Host:
 
     # -- transport (Windows TCP instead of HASHI's AF_UNIX) ---------------
 
-    def _socket_factory(self):
+    @staticmethod
+    def _socket_factory():
         import socket
 
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -214,7 +215,27 @@ class M0Host:
             ) from exc
         return s
 
-    def connect(self, socket_factory=None):
+    @staticmethod
+    def list_serials(socket_factory=None) -> list[str]:
+        """Serial numbers of the USB-attached Apple devices."""
+        sock = (socket_factory or M0Host._socket_factory)()
+        probe = M0Host(None)
+        probe._sock = sock
+        try:
+            probe._set_timeout(8)
+            return [d["serial"] for d in probe._list_devices()
+                    if d["connection_type"] == "USB" and d["serial"]]
+        except (usbmux.UsbmuxError, OSError) as exc:
+            raise HostError(str(exc)) from exc
+        finally:
+            sock.close()
+
+    def _list_devices(self) -> list[dict]:
+        self._send(usbmux.build_list_devices())
+        _, listing = usbmux.decode_message(self._recv_usbmux_message())
+        return usbmux.parse_device_list(listing)
+
+    def connect(self, socket_factory=None, serial: str | None = None):
         """Open usbmux, pick the device, run the decoded handshake.
 
         Mirrors HASHI's HostSession.connect, with one change: it does NOT abort
@@ -228,9 +249,9 @@ class M0Host:
 
         try:
             # usbmuxd reassigns DeviceID on every attach, so discover it.
-            self._send(usbmux.build_list_devices())
-            _, listing = usbmux.decode_message(self._recv_usbmux_message())
-            devices = usbmux.parse_device_list(listing)
+            devices = self._list_devices()
+            if serial is not None:
+                devices = [d for d in devices if d["serial"] == serial]
             self.device_id = usbmux.select_device(devices, product_id=usbmux.IPAD_PRODUCT_ID)
             # Connect needs a fresh socket: a successful Connect turns this one into
             # the device byte stream.

@@ -39,7 +39,7 @@ class FakeSocket:
 
 def device_list(*device_ids: int) -> bytes:
     devices = [{"DeviceID": i, "Properties": {"ProductID": usbmux.IPAD_PRODUCT_ID,
-                                              "ConnectionType": "USB", "SerialNumber": "test"}}
+                                              "ConnectionType": "USB", "SerialNumber": f"serial-{i}"}}
                for i in device_ids]
     return usbmux.encode_message({"MessageType": "DeviceList", "DeviceList": devices}, tag=1)
 

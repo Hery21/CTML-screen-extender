@@ -8,6 +8,7 @@ import unittest
 import hashi_framing as framing
 import hashi_startup as startup
 import hashi_stream as stream
+import hashi_usbmux as usbmux
 
 from m0_host import HostError, M0Host
 from tests.fakes import FAKE_JPEG, FakeSocket, FakeSource, connect_ok, device_list, handshake_replies
@@ -47,6 +48,26 @@ class HandshakeTest(unittest.TestCase):
         host = M0Host(None, fps=1000)
         with self.assertRaises(HostError):
             host.connect(socket_factory=lambda: FakeSocket(device_list()))
+
+
+class ChosenDeviceTest(unittest.TestCase):
+    def test_connects_to_the_device_with_the_given_serial(self):
+        sockets = iter([FakeSocket(device_list(3, 7)),
+                        FakeSocket(connect_ok() + handshake_replies(RAW_W, RAW_H, False))])
+        host = M0Host(FakeSource(), fps=1000)
+        host.connect(socket_factory=lambda: next(sockets), serial="serial-7")
+        self.assertEqual(host.device_id, 7)
+
+    def test_unknown_serial_is_a_host_error(self):
+        host = M0Host(None, fps=1000)
+        with self.assertRaises(HostError):
+            host.connect(socket_factory=lambda: FakeSocket(device_list(3)), serial="gone")
+
+    def test_lists_usb_serials_only(self):
+        wifi = {"DeviceID": 9, "Properties": {"SerialNumber": "wifi", "ConnectionType": "Network"}}
+        usb = {"DeviceID": 3, "Properties": {"SerialNumber": "serial-3", "ConnectionType": "USB"}}
+        reply = usbmux.encode_message({"MessageType": "DeviceList", "DeviceList": [usb, wifi]}, tag=1)
+        self.assertEqual(M0Host.list_serials(lambda: FakeSocket(reply)), ["serial-3"])
 
 
 class StreamTest(unittest.TestCase):
