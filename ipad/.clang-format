@@ -1,0 +1,4 @@
+# C and Objective-C style for this repo; run clang-format -i on changed files.
+BasedOnStyle: WebKit
+ColumnLimit: 110
+ObjCBlockIndentWidth: 4

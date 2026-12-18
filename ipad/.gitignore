@@ -1,0 +1,6 @@
+.theos/
+packages/
+Payload/
+*.ipa
+*.deb
+__pycache__/
