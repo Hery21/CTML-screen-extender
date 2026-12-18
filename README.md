@@ -2,7 +2,8 @@
 
 **CTML** turns an iPhone or iPad running **Splashtop Wired XDisplay** into an extra screen for a
 Windows PC, over a USB cable. It replaces Splashtop's own Windows agent with a host that keeps the
-pointer smooth. The app on the device stays exactly as it is.
+pointer smooth. The app on the device stays exactly as it is. For the iPad 3 there is also our own device app, in [`ipad/`](ipad/README.md) (in
+development), which replaces XDisplay there too.
 
 - **Extends, not mirrors.** Windows gets a real third monitor you can arrange, resize and drag
   windows onto.
@@ -168,6 +169,7 @@ Windows desktop ──▶ virtual monitor (MttVDD driver) ──▶ DXGI capture
 | `tests/` | Offline tests: no device, no admin, no virtual display |
 | `setup.ps1`, `make-shortcuts.ps1`, `package.py` | Source install and zip |
 | `build.ps1`, `installer.iss` | The installer |
+| `ipad/` | iPad 3 app that replaces XDisplay on the device; see [its README](ipad/README.md) |
 | `vendor/hashi` | Protocol codecs (git submodule) |
 
 ### Run it
