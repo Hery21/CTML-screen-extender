@@ -41,9 +41,23 @@ class FakeLayout:
         self.restored += 1
 
 
+class FakeFlicker:
+    def __init__(self):
+        self.running = False
+        self.starts = 0
+
+    def start(self):
+        self.running = True
+        self.starts += 1
+
+    def stop(self):
+        self.running = False
+
+
 def screens(**kw):
     mutter, layout = FakeMutter(**kw), FakeLayout()
-    return MutterScreens(mutter, layout), mutter, layout
+    s = MutterScreens(mutter, layout, FakeFlicker())
+    return s, mutter, layout
 
 
 class MutterScreensTest(unittest.TestCase):
@@ -92,6 +106,17 @@ class MutterScreensTest(unittest.TestCase):
         with self.assertRaises(OSError):
             s.sync(["a"])
         self.assertEqual(layout.restored, 1)  # nothing was left half done
+
+    def test_the_repaint_helper_runs_only_while_a_monitor_exists(self):
+        s, _, _ = screens()
+        flicker = s._flicker
+        s.sync(["a"])
+        s.sync(["a", "b"])
+        self.assertEqual((flicker.running, flicker.starts), (True, 1))
+        s.sync(["b"])
+        self.assertTrue(flicker.running)
+        s.sync([])
+        self.assertFalse(flicker.running)
 
     def test_names_identify_the_monitor_to_capture(self):
         s, mutter, _ = screens()

@@ -24,7 +24,8 @@ REFRESH_HZ = 60.0
 class MutterScreens:
     """Matches virtual monitors to devices. Same contract as the Windows `Screens`."""
 
-    def __init__(self, mutter, layout) -> None:
+    def __init__(self, mutter, layout, flicker) -> None:
+        self._flicker = flicker  # .start() / .stop(): makes Mutter repaint, so the pointer is in the frames
         self._mutter = mutter  # .open() -> monitor with .node_id and .close()
         self._layout = layout  # .save() / .restore() of the real monitors' arrangement
         self._monitors: dict[str, object] = {}  # serial -> monitor
@@ -36,10 +37,12 @@ class MutterScreens:
             self._monitors.pop(serial).close()
         if not serials:
             if gone:
+                self._flicker.stop()
                 self._layout.restore()  # Mutter moves the real monitors about; put them back
             return {}
         if not self._monitors:
             self._layout.save()
+            self._flicker.start()
         for serial in serials:
             if serial in self._monitors:
                 continue
@@ -48,6 +51,7 @@ class MutterScreens:
             except (OSError, RuntimeError) as exc:
                 print(f"no virtual monitor for a device ({exc}).")
         if not self._monitors:
+            self._flicker.stop()
             self._layout.restore()
             raise OSError("Mutter would not create a virtual monitor")
         return {serial: serial for serial in serials if serial in self._monitors}
@@ -95,6 +99,7 @@ class VirtualMonitor:
             stream_path = session.call_sync(
                 "RecordVirtual", GLib.Variant.new_tuple(g.to_glib_variant_dict(props)),
                 0, -1, None).unpack()[0]
+            self.stream_path = stream_path
             stream = proxy(g.SCREEN_CAST_BUS_NAME, stream_path, g.SCREEN_CAST_STREAM_IFACE)
             loop, found = GLib.MainLoop(), []
 
@@ -122,6 +127,29 @@ class VirtualMonitor:
             self._remote.call_sync("Stop", None, 0, -1, None)  # stops the bound cast with it
         except Exception:  # noqa: BLE001 - already gone, or never started
             pass
+
+
+class Flicker:
+    """Runs linux_flicker.py: a 2x2 patch on each virtual monitor that changes every frame.
+
+    Mutter only sends a frame when something on the monitor changes, so a moving pointer
+    alone is never sent. The patch forces a repaint, and every repaint includes the pointer.
+    """
+
+    def __init__(self) -> None:
+        self._proc = None
+
+    def start(self) -> None:
+        import subprocess
+
+        here = os.path.dirname(os.path.abspath(__file__))
+        self._proc = subprocess.Popen([sys.executable, os.path.join(here, "linux_flicker.py")])
+
+    def stop(self) -> None:
+        if self._proc is not None:
+            self._proc.terminate()
+            self._proc.wait(timeout=5)
+            self._proc = None
 
 
 class MutterMonitors:
