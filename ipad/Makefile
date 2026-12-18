@@ -1,0 +1,15 @@
+TARGET := iphone:clang:9.3:9.0
+ARCHS := armv7
+
+include $(THEOS)/makefiles/common.mk
+
+APPLICATION_NAME = CTMLScreen
+CTMLScreen_FILES = $(wildcard src/*.m) src/proto.c
+CTMLScreen_FRAMEWORKS = UIKit QuartzCore CoreGraphics ImageIO
+CTMLScreen_CFLAGS = -fobjc-arc -Wall -Werror
+
+include $(THEOS_MAKE_PATH)/application.mk
+
+# Jailbreak install: refresh SpringBoard's app list so the new icon appears.
+after-install::
+	install.exec "uicache"

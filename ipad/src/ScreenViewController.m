@@ -1,0 +1,135 @@
+#import "ScreenViewController.h"
+
+#import <QuartzCore/QuartzCore.h>
+
+#import "FrameDecoder.h"
+
+// usbmux forwards the PC to this loopback port, where Splashtop's XDisplay app also listens.
+static const uint16_t kXDisplayPort = 6789;
+
+@implementation ScreenViewController {
+    UIView* _screen;
+    UILabel* _status;
+    HostListener* _listener;
+    dispatch_queue_t _decodeQueue;
+    NSData* _pendingFrame; // newest undecoded frame; guarded by @synchronized (self)
+    BOOL _decoding;
+}
+
+- (void)loadView
+{
+    UIView* root = [UIView new];
+    root.backgroundColor = [UIColor blackColor];
+    UIViewAutoresizing fill = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+
+    _screen = [[UIView alloc] initWithFrame:root.bounds];
+    _screen.autoresizingMask = fill;
+    _screen.layer.contentsGravity = kCAGravityResizeAspect;
+    [root addSubview:_screen];
+
+    _status = [[UILabel alloc] initWithFrame:root.bounds];
+    _status.autoresizingMask = fill;
+    _status.textAlignment = NSTextAlignmentCenter;
+    _status.textColor = [UIColor lightGrayColor];
+    _status.font = [UIFont systemFontOfSize:28];
+    _status.text = @"Waiting for the PC…";
+    [root addSubview:_status];
+
+    self.view = root;
+}
+
+- (void)viewDidLoad
+{
+    [super viewDidLoad];
+    // Landscape only, so report the screen in pixels with the long side as the width.
+    CGSize points = [UIScreen mainScreen].bounds.size;
+    CGFloat scale = [UIScreen mainScreen].scale;
+    uint32_t width = (uint32_t)(MAX(points.width, points.height) * scale);
+    uint32_t height = (uint32_t)(MIN(points.width, points.height) * scale);
+
+    _decodeQueue = dispatch_queue_create("ctml.screen.decode", DISPATCH_QUEUE_SERIAL);
+    _listener = [[HostListener alloc] initWithPort:kXDisplayPort width:width height:height];
+    _listener.delegate = self;
+    [_listener start];
+}
+
+- (BOOL)prefersStatusBarHidden
+{
+    return YES;
+}
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations
+{
+    return UIInterfaceOrientationMaskLandscape;
+}
+
+#pragma mark - HostListenerDelegate (listener thread)
+
+- (void)hostListenerDidConnect:(HostListener*)listener
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [UIApplication sharedApplication].idleTimerDisabled = YES;
+        self->_status.text = @"Connected";
+    });
+}
+
+- (void)hostListenerDidDisconnect:(HostListener*)listener
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [UIApplication sharedApplication].idleTimerDisabled = NO;
+        self->_screen.layer.contents = nil;
+        self->_status.text = @"Waiting for the PC…";
+        self->_status.hidden = NO;
+    });
+}
+
+// Keep only the newest frame; start the decoder if it is idle.
+- (void)hostListener:(HostListener*)listener didReceiveFrame:(NSData*)jpeg
+{
+    BOOL startDecoder;
+    @synchronized(self)
+    {
+        _pendingFrame = jpeg;
+        startDecoder = !_decoding;
+        _decoding = YES;
+    }
+    if (startDecoder)
+        dispatch_async(_decodeQueue, ^{
+            [self decodePendingFrames];
+        });
+}
+
+#pragma mark - Decode queue
+
+- (void)decodePendingFrames
+{
+    for (;;) {
+        @autoreleasepool {
+            NSData* jpeg;
+            @synchronized(self)
+            {
+                jpeg = _pendingFrame;
+                _pendingFrame = nil;
+                if (!jpeg) {
+                    _decoding = NO;
+                    return;
+                }
+            }
+            CGImageRef image = FrameDecoderCreateImage(jpeg);
+            if (!image)
+                continue;
+            // Synchronous: at most one decoded frame waits for the main thread, so a slow
+            // screen drops frames instead of falling behind.
+            dispatch_sync(dispatch_get_main_queue(), ^{
+                [CATransaction begin];
+                [CATransaction setDisableActions:YES];
+                self->_screen.layer.contents = (__bridge id)image;
+                [CATransaction commit];
+                self->_status.hidden = YES;
+            });
+            CGImageRelease(image);
+        }
+    }
+}
+
+@end
