@@ -1,0 +1,3 @@
+[submodule "vendor/hashi"]
+	path = vendor/hashi
+	url = https://github.com/ASPRNG-PRGMR/hashi

@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Check proto.c against the host side CTML actually runs (HASHI's codecs).
+
+Builds a host stream with HASHI's encoders, runs it through xd_serve (tests/proto_test.c),
+then parses every reply with HASHI's own decoders, the ones CTML uses to accept a device.
+
+  python3 tests/check_proto.py [path/to/hashi/python]
+
+Needs a C compiler (cc, or $CC) and the HASHI submodule (git submodule update --init).
+"""
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "vendor", "hashi", "python"))
+import hashi_startup as st  # noqa: E402
+import hashi_stream as hs  # noqa: E402
+
+big_jpeg = b"\xff\xd8" + bytes(range(256)) * 400 + b"\xff\xd9"  # > 64 KiB: uses all 3 length bytes
+small_jpeg = b"\xff\xd8\x01\x02\xff\xd9"
+legacy_hello = bytes([1, 4, 0, 0]) + struct.pack("<I", st.MSG_HELLO)  # native-order fallback
+
+stream = (b"".join(st.host_startup_sequence())
+          + hs.encode_reconfig_video(1024, 768)
+          + hs.encode_image_record(big_jpeg)
+          + st.encode_byte_order_probe()  # CTML-style keepalive between frames
+          + hs.encode_image_record(small_jpeg)
+          + bytes([7, 0, 0, 2]) + b"zz"  # unknown record: must be skipped
+          + legacy_hello)
+
+with tempfile.TemporaryDirectory() as tmp:
+    exe = os.path.join(tmp, "proto_test")
+    host, replies = os.path.join(tmp, "host.bin"), os.path.join(tmp, "replies.bin")
+    subprocess.run([os.environ.get("CC", "cc"), "-std=c99", "-Wall", "-Werror", "-o", exe,
+                    os.path.join(HERE, "proto_test.c"), os.path.join(ROOT, "src", "proto.c")], check=True)
+    open(host, "wb").write(stream)
+    run = subprocess.run([exe, host, replies], capture_output=True, text=True)
+    assert run.returncode == 0, f"stream not fully consumed (exit {run.returncode})"
+    r = open(replies, "rb").read()
+
+frames = run.stdout.split()
+assert frames == [str(len(big_jpeg)), "ffd8", str(len(small_jpeg)), "ffd8"], frames
+
+assert st.probe_reply_accepted(r[0:4]) and r[0:4] == b"\x04\x00\x00\x00"
+assert st.parse_hello_ack(r[4:20]) == (2048, 1536)
+st.parse_ready_ack(r[20:36])
+body_len = st.extra_data_length(r[36:40])
+assert not st.diff_jpeg_enabled(r[40:40 + body_len])  # plain JPEG, like the real device
+off = 40 + body_len
+assert st.parse_hello_ack(r[off:off + 16]) == (2048, 1536)  # reconfig answered like the original app
+off += 16
+assert r[off:off + 4] == b"\x04\x00\x00\x00"  # keepalive echo
+off += 4
+assert r[off:off + 4] == b"\x01\x0c\x00\x00", r[off:off + 4].hex()  # legacy reply stays native order
+assert struct.unpack("<III", r[off + 4:off + 16]) == (st.MSG_HELLO_ACK, 2048, 1536)  # HASHI only parses network order
+assert len(r) == off + 16, f"{len(r) - off - 16} unexpected reply bytes"
+print("proto: ok")
