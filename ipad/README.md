@@ -20,18 +20,18 @@ against the Windows host. See [AGENTS.md](AGENTS.md).
   libimobiledevice (`ideviceinstaller`).
 - CTML on the PC.
 
-## Build and install
+## Install
+
+Download [CTML.ipa](https://github.com/Hery21/CTML-screen-extender/releases/latest/download/CTML.ipa) and run
+`ideviceinstaller install CTML.ipa` over USB (libimobiledevice). Then open **CTML** on the iPad and start
+CTML on the PC. Only one app can own port 6789 at a time.
+
+## Build
 
 ```sh
 git clone --recurse-submodules https://github.com/Hery21/CTML-screen-extender && cd CTML-screen-extender/ipad
-python3 tests/check_proto.py      # protocol tests, against HASHI's host codecs
-THEOS=~/theos make stage FINALPACKAGE=1
-mkdir -p /tmp/ctml/Payload && cp -r .theos/_/Applications/CTMLScreen.app /tmp/ctml/Payload/
-(cd /tmp/ctml && zip -qr CTML.ipa Payload)
-ideviceinstaller install /tmp/ctml/CTML.ipa     # over USB, no SSH
+THEOS=~/theos ./build-ipa.sh      # protocol tests, then ../dist/CTML.ipa
 ```
-
-Then open **CTML** on the iPad and start CTML on the PC. Only one app can own port 6789 at a time.
 
 `./build.sh` builds a `.deb` instead, for installing with `dpkg` over SSH.
 
@@ -54,7 +54,7 @@ it and prints what it sends back.
 ## Limits
 
 - Landscape only; the screen size is reported once per connection.
-- No touch input yet: CTML ignores input from the device.
+- One finger only: tap clicks, drag drags, hold (half a second) right-clicks. No scrolling or multi-touch.
 
 ## Credits
 

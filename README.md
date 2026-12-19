@@ -5,6 +5,17 @@
 our own **CTML app**, in [`ipad/`](ipad/README.md). An iPhone has no app of ours yet, so it still
 needs Splashtop's free Wired XDisplay app.
 
+## Download
+
+| For | Get | Install |
+| --- | --- | --- |
+| **Windows 10 / 11** (the PC) | [CTML-Setup.exe](https://github.com/Hery21/CTML-screen-extender/releases/latest/download/CTML-Setup.exe) | Run it and approve the administrator prompt. |
+| **Ubuntu** with GNOME on Wayland (the PC) | [CTML-Ubuntu.deb](https://github.com/Hery21/CTML-screen-extender/releases/latest/download/CTML-Ubuntu.deb) | `sudo apt install ./CTML-Ubuntu.deb`, then start **CTML** from the app menu. |
+| **iPad 3**, jailbroken with AppSync Unified | [CTML.ipa](https://github.com/Hery21/CTML-screen-extender/releases/latest/download/CTML.ipa) | `ideviceinstaller install CTML.ipa` over USB, then open **CTML** on the iPad. |
+
+All files are on the [Releases page](https://github.com/Hery21/CTML-screen-extender/releases/latest). Plug the
+iPad in with a data cable, open the CTML app on it, then start CTML on the PC. More detail for each below.
+
 - **Extends, not mirrors.** Windows gets a real third monitor you can arrange, resize and drag
   windows onto.
 - **Appears only when needed.** The extra screen exists while the device is plugged in with
@@ -12,6 +23,8 @@ needs Splashtop's free Wired XDisplay app.
 - **Several devices at once.** Each iPhone or iPad plugged in gets its own screen.
 - **Smooth pointer.** The pointer is drawn into every frame as it moves (52 to 90 fps in testing),
   instead of waiting for the screen content to change.
+- **Touch and refresh rate.** Tap, drag and hold on the iPad to use the screen. Pick 30, 45 or 60 Hz
+  (Ubuntu) or 30, 60 or 120 Hz (Windows) in the display settings, and CTML follows it.
 - **Lives in the tray.** Grey icon while waiting, colour while extending, red dot on an error.
 
 ## Contents
@@ -299,7 +312,8 @@ which cannot find `pnputil`, and the driver step fails.
 - **Black bars on notched iPhones.** Splashtop's app predates notched phones, so iOS runs it in an
   iPhone 8 Plus-sized 16:9 box (it reports 2208x1244). No resolution can fill the rest of the
   screen; that needs a new iOS app.
-- Touch input from the device is ignored.
+- Touch works with the CTML iPad app only: one finger is the mouse (tap clicks, drag drags, hold
+  right-clicks). No scrolling or multi-touch yet. On Windows it is untested.
 - The pointer is a plain arrow, not the current Windows cursor shape.
 - Full JPEG frames only; the protocol's diff frames are not used.
 - Linux needs GNOME on Wayland. A 2x2 pixel patch sits in the corner of each Linux screen, and the
