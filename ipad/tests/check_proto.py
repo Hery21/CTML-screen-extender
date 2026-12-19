@@ -72,4 +72,10 @@ assert struct.unpack("<III", r[off + 4:off + 16]) == (st.MSG_HELLO_ACK, 2048, 15
 off += 16
 assert event(off) == (3, hs.POINTER_MOTION, 3, 2)  # after the legacy record: little-endian type 3
 assert len(r) == off + 16, f"{len(r) - off - 16} unexpected reply bytes"
+with tempfile.TemporaryDirectory() as tmp:
+    exe = os.path.join(tmp, "map_test")
+    subprocess.run([os.environ.get("CC", "cc"), "-std=c99", "-Wall", "-Werror", "-o", exe,
+                    os.path.join(HERE, "map_test.c"), os.path.join(ROOT, "src", "touchmap.c")], check=True)
+    run = subprocess.run([exe], capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout
 print("proto: ok")
