@@ -20,12 +20,13 @@
     <!-- === RESOLUTION CONFIGURATION === -->
     <global>
         <!-- Global refresh rates - applied to all resolutions -->
+        <g_refresh_rate>30</g_refresh_rate>
         <g_refresh_rate>60</g_refresh_rate>
-        <g_refresh_rate>90</g_refresh_rate>
         <g_refresh_rate>120</g_refresh_rate>
         <!-- Each resolution is offered at every rate here; the driver fails to report the
              monitor at all once resolutions x rates gets too large (measured: 119 failed,
-             70 worked). The device tops out at 120 Hz, so higher rates are left out. -->
+             70 worked), so 3 rates is the most for 23 sizes. 30 Hz is for slow devices and weak cables,
+             120 Hz for ProMotion screens. -->
     </global>
 
     <resolutions>

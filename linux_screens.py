@@ -20,7 +20,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ven
 SIZES = [(2048, 1536), (2208, 1244), (3840, 2160), (2560, 1440), (1920, 1080), (1600, 1200),
          (1600, 900), (1280, 960), (1280, 720), (1024, 768), (1024, 576), (960, 540), (854, 480),
          (1536, 2048), (1244, 2208), (1080, 1920), (900, 1600), (768, 1024), (720, 1280)]
-REFRESH_HZ = 60.0
+REFRESH_HZ = 60.0  # the rate a new screen starts at
+#: Every size is offered at each of these, so Settings > Displays lists them as refresh rates.
+REFRESH_RATES = (60.0, 45.0, 30.0)
+
+
+def virtual_modes() -> list[tuple[int, int, float, bool]]:
+    """(width, height, hz, preferred) for every mode of a virtual monitor; only the first is preferred."""
+    return [(w, h, hz, (w, h) == SIZES[0] and hz == REFRESH_HZ) for w, h in SIZES for hz in REFRESH_RATES]
 
 
 class MutterScreens:
@@ -135,8 +142,8 @@ class VirtualMonitor:
                 GLib.Variant.new_tuple(g.to_glib_variant_dict(g.screen_cast_session_properties(session_id))),
                 0, -1, None).unpack()[0]
             session = proxy(g.SCREEN_CAST_BUS_NAME, cast_path, g.SCREEN_CAST_SESSION_IFACE)
-            modes = [g.virtual_monitor_mode(w, h, REFRESH_HZ, is_preferred=i == 0)
-                     for i, (w, h) in enumerate(SIZES)]
+            modes = [g.virtual_monitor_mode(w, h, hz, is_preferred=preferred)
+                     for w, h, hz, preferred in virtual_modes()]
             props = g.record_virtual_properties(modes, cursor_mode=g.CURSOR_MODE_EMBEDDED)
             stream_path = session.call_sync(
                 "RecordVirtual", GLib.Variant.new_tuple(g.to_glib_variant_dict(props)),
