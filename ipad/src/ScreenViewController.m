@@ -20,6 +20,9 @@ static const uint16_t kXDisplayPort = 6789;
     NSUInteger _shown;
     double _decodeSeconds;
     CFTimeInterval _statsStart;
+    CGImageRef _readyImage; // newest decoded frame awaiting the main thread; guarded by @synchronized (self)
+    double _readyDecodeSeconds;
+    BOOL _commitScheduled;
 }
 
 - (void)loadView
@@ -132,22 +135,46 @@ static const uint16_t kXDisplayPort = 6789;
             if (!image)
                 continue;
             double decodeSeconds = CACurrentMediaTime() - began;
-            // Synchronous: at most one decoded frame waits for the main thread, so a slow
-            // screen drops frames instead of falling behind.
-            dispatch_sync(dispatch_get_main_queue(), ^{
-                [CATransaction begin];
-                [CATransaction setDisableActions:YES];
-                self->_screen.layer.contents = (__bridge id)image;
-                [CATransaction commit];
-                self->_status.hidden = YES;
-                [self countShownFrame:decodeSeconds];
-            });
-            CGImageRelease(image);
+            // Hand over without waiting, so the next frame decodes while the main thread commits
+            // this one; a frame the main thread has not taken yet is replaced by the newer one.
+            BOOL schedule;
+            @synchronized(self)
+            {
+                CGImageRelease(_readyImage);
+                _readyImage = image;
+                _readyDecodeSeconds = decodeSeconds;
+                schedule = !_commitScheduled;
+                _commitScheduled = YES;
+            }
+            if (schedule)
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self commitReadyImage];
+                });
         }
     }
 }
 
-#pragma mark - Measurement (main thread)
+#pragma mark - Main thread
+
+- (void)commitReadyImage
+{
+    CGImageRef image;
+    double decodeSeconds;
+    @synchronized(self)
+    {
+        image = _readyImage;
+        decodeSeconds = _readyDecodeSeconds;
+        _readyImage = NULL;
+        _commitScheduled = NO;
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _screen.layer.contents = (__bridge id)image;
+    [CATransaction commit];
+    _status.hidden = YES;
+    CGImageRelease(image);
+    [self countShownFrame:decodeSeconds];
+}
 
 - (void)countShownFrame:(double)decodeSeconds
 {
