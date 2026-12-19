@@ -4,6 +4,9 @@
 
 #import "FrameDecoder.h"
 
+// The A5X has two cores; two decodes in flight roughly double the frames it can decode per second.
+static const NSUInteger kDecodeWorkers = 2;
+
 // usbmux forwards the PC to this loopback port, where Splashtop's XDisplay app also listens.
 static const uint16_t kXDisplayPort = 6789;
 
@@ -13,7 +16,10 @@ static const uint16_t kXDisplayPort = 6789;
     HostListener* _listener;
     dispatch_queue_t _decodeQueue;
     NSData* _pendingFrame; // newest undecoded frame; guarded by @synchronized (self)
-    BOOL _decoding;
+    NSUInteger _pendingSeq; // sequence number of _pendingFrame
+    NSUInteger _nextSeq;
+    NSUInteger _newestDecodedSeq; // frames older than this are discarded after decoding
+    NSUInteger _workers; // running decode loops, at most kDecodeWorkers
     // Measurement: filled on the decode queue and main thread, reset once a second.
     UILabel* _stats;
     NSUInteger _received; // guarded by @synchronized (self)
@@ -61,7 +67,7 @@ static const uint16_t kXDisplayPort = 6789;
     uint32_t width = (uint32_t)(MAX(points.width, points.height) * scale);
     uint32_t height = (uint32_t)(MIN(points.width, points.height) * scale);
 
-    _decodeQueue = dispatch_queue_create("ctml.screen.decode", DISPATCH_QUEUE_SERIAL);
+    _decodeQueue = dispatch_queue_create("ctml.screen.decode", DISPATCH_QUEUE_CONCURRENT);
     _listener = [[HostListener alloc] initWithPort:kXDisplayPort width:width height:height];
     _listener.delegate = self;
     [_listener start];
@@ -103,9 +109,11 @@ static const uint16_t kXDisplayPort = 6789;
     BOOL startDecoder;
     @synchronized(self) {
         _pendingFrame = jpeg;
+        _pendingSeq = ++_nextSeq;
         _received++;
-        startDecoder = !_decoding;
-        _decoding = YES;
+        startDecoder = _workers < kDecodeWorkers;
+        if (startDecoder)
+            _workers++;
     }
     if (startDecoder)
         dispatch_async(_decodeQueue, ^{ [self decodePendingFrames]; });
@@ -118,11 +126,13 @@ static const uint16_t kXDisplayPort = 6789;
     for (;;) {
         @autoreleasepool {
             NSData* jpeg;
+            NSUInteger seq;
             @synchronized(self) {
                 jpeg = _pendingFrame;
+                seq = _pendingSeq;
                 _pendingFrame = nil;
                 if (!jpeg) {
-                    _decoding = NO;
+                    _workers--;
                     return;
                 }
             }
@@ -135,6 +145,11 @@ static const uint16_t kXDisplayPort = 6789;
             // this one; a frame the main thread has not taken yet is replaced by the newer one.
             BOOL schedule;
             @synchronized(self) {
+                if (seq < _newestDecodedSeq) { // the other worker finished a newer frame first
+                    CGImageRelease(image);
+                    continue;
+                }
+                _newestDecodedSeq = seq;
                 CGImageRelease(_readyImage);
                 _readyImage = image;
                 _readyDecodeSeconds = decodeSeconds;
