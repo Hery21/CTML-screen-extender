@@ -3,6 +3,8 @@
 #import <QuartzCore/QuartzCore.h>
 
 #import "FrameDecoder.h"
+#include "proto.h"
+#include "touchmap.h"
 
 // The A5X has two cores; two decodes in flight roughly double the frames it can decode per second.
 static const NSUInteger kDecodeWorkers = 2;
@@ -22,6 +24,8 @@ static const uint16_t kXDisplayPort = 6789;
     NSUInteger _workers; // running decode loops, at most kDecodeWorkers
     CGImageRef _readyImage; // newest decoded frame awaiting the main thread; guarded by @synchronized (self)
     BOOL _commitScheduled;
+    CGSize _imageSize; // pixels of the frame on screen; main thread
+    UITouch* _activeTouch; // the one finger that drives the pointer
 }
 
 - (void)loadView
@@ -159,9 +163,49 @@ static const uint16_t kXDisplayPort = 6789;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _screen.layer.contents = (__bridge id)image;
+    _imageSize = CGSizeMake(CGImageGetWidth(image), CGImageGetHeight(image));
     [CATransaction commit];
     _status.hidden = YES;
     CGImageRelease(image);
+}
+
+#pragma mark - Touch (main thread)
+
+// One finger acts as the mouse: down, move and up at the point of the streamed screen under it.
+- (void)sendPointerEvent:(uint32_t)event touch:(UITouch*)touch
+{
+    CGPoint p = [touch locationInView:_screen];
+    CGSize view = _screen.bounds.size;
+    int32_t x, y;
+    xd_map_touch(view.width, view.height, _imageSize.width, _imageSize.height, p.x, p.y, &x, &y);
+    [_listener sendPointerEvent:event x:x y:y];
+}
+
+- (void)touchesBegan:(NSSet*)touches withEvent:(UIEvent*)event
+{
+    if (_activeTouch)
+        return;
+    _activeTouch = [touches anyObject];
+    [self sendPointerEvent:XD_POINTER_DOWN touch:_activeTouch];
+}
+
+- (void)touchesMoved:(NSSet*)touches withEvent:(UIEvent*)event
+{
+    if ([touches containsObject:_activeTouch])
+        [self sendPointerEvent:XD_POINTER_MOVE touch:_activeTouch];
+}
+
+- (void)touchesEnded:(NSSet*)touches withEvent:(UIEvent*)event
+{
+    if (![touches containsObject:_activeTouch])
+        return;
+    [self sendPointerEvent:XD_POINTER_UP touch:_activeTouch];
+    _activeTouch = nil;
+}
+
+- (void)touchesCancelled:(NSSet*)touches withEvent:(UIEvent*)event
+{
+    [self touchesEnded:touches withEvent:event];
 }
 
 @end

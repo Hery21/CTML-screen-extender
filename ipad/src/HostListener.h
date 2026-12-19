@@ -15,4 +15,7 @@
 - (instancetype)initWithPort:(uint16_t)port width:(uint32_t)width height:(uint32_t)height;
 @property (nonatomic, weak) id<HostListenerDelegate> delegate;
 - (void)start;
+// Tells the host about the pointer: XD_POINTER_DOWN, _UP or _MOVE, at x, y pixels of the streamed
+// screen. Safe from any thread; does nothing while no host is connected.
+- (void)sendPointerEvent:(uint32_t)event x:(int32_t)x y:(int32_t)y;
 @end
