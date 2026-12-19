@@ -28,10 +28,12 @@ static int mem_write(void* ctx, const void* buf, size_t n)
     return fwrite(buf, 1, n, ((mem_io*)ctx)->out) == n ? 0 : -1;
 }
 
+/* Each frame is answered with a pointer event, in the byte order of the record that carried it. */
 static void print_frame(void* ctx, const uint8_t* jpeg, size_t n)
 {
-    (void)ctx;
+    static int frames;
     printf("%zu %02x%02x\n", n, jpeg[0], jpeg[1]);
+    xd_send_event(ctx, frames++ ? XD_POINTER_UP : XD_POINTER_DOWN, 1000, 700);
 }
 
 int main(int argc, char** argv)
@@ -49,7 +51,8 @@ int main(int argc, char** argv)
     if (!m.out)
         return 2;
     xd_io io = { mem_read, mem_write, &m };
-    xd_serve(&io, 2048, 1536, print_frame, NULL);
+    xd_serve(&io, 2048, 1536, print_frame, &io);
+    xd_send_event(&io, XD_POINTER_MOVE, 3, 2); /* the last record was little-endian */
     fclose(m.out);
     return m.pos == len ? 0 : 1;
 }

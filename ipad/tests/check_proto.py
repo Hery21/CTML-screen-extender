@@ -53,9 +53,23 @@ assert not st.diff_jpeg_enabled(r[40:40 + body_len])  # plain JPEG, like the rea
 off = 40 + body_len
 assert st.parse_hello_ack(r[off:off + 16]) == (2048, 1536)  # reconfig answered like the original app
 off += 16
+
+
+def event(at):
+    """The pointer event record at r[at:at+16], as HASHI's TLV parser reads it."""
+    rec = hs.parse_tlv_record(r[at:at + 4], r[at + 4:at + 16])
+    return rec.tlv_type, rec.field0, rec.field1, rec.field2
+
+
+assert event(off) == (7, hs.POINTER_DOWN, 1000, 700)  # answers the big frame, big-endian
+off += 16
 assert r[off:off + 4] == b"\x04\x00\x00\x00"  # keepalive echo
 off += 4
+assert event(off) == (7, hs.POINTER_UP, 1000, 700)
+off += 16
 assert r[off:off + 4] == b"\x01\x0c\x00\x00", r[off:off + 4].hex()  # legacy reply stays native order
 assert struct.unpack("<III", r[off + 4:off + 16]) == (st.MSG_HELLO_ACK, 2048, 1536)  # HASHI only parses network order
+off += 16
+assert event(off) == (3, hs.POINTER_MOTION, 3, 2)  # after the legacy record: little-endian type 3
 assert len(r) == off + 16, f"{len(r) - off - 16} unexpected reply bytes"
 print("proto: ok")
