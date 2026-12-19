@@ -7,10 +7,9 @@ CGImageRef FrameDecoderCreateImage(NSData* jpeg)
     CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)jpeg, NULL);
     if (!source)
         return NULL;
-    // Decode here, on the caller's queue, instead of lazily on the main thread at commit.
-    CFDictionaryRef options = (__bridge CFDictionaryRef)
-        @{(__bridge id)kCGImageSourceShouldCacheImmediately : @YES};
-    CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, options);
+    // Left undecoded on purpose: Core Animation decodes at commit, which was far faster on the A5X
+    // than forcing a software decode here (103 ms against much less a frame at 2048x1536).
+    CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, NULL);
     CFRelease(source);
     return image;
 }
