@@ -14,7 +14,7 @@ typedef struct {
 } xd_io;
 
 /* Pointer events sent to the host; x, y are pixels of the streamed screen. */
-enum { XD_POINTER_DOWN = 5, XD_POINTER_UP = 6, XD_POINTER_MOVE = 10 };
+enum { XD_POINTER_DOWN = 5, XD_POINTER_UP = 6, XD_RIGHT_DOWN = 8, XD_RIGHT_UP = 9, XD_POINTER_MOVE = 10 };
 
 /* Sends one event in the byte order the host uses. Call after xd_serve has read a record;
  * the caller serialises write_all against xd_serve's own replies. 0 on success, -1 on error. */
