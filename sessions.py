@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 
-from display_ctl import vdd_off
-from m0_host import HostError, M0Host, WindowsScreenSource
-from screens import ScreenSlot, Screens
+from m0_host import HostError, M0Host
+from screens import ScreenSlot
 
 WAITING = "Waiting for the device with XDisplay open"
 
@@ -154,15 +154,34 @@ class Supervisor:
         self._shown = []
 
 
+def _platform_screens(args):
+    """(screens, open_sources, off): the monitors and capture for this operating system."""
+    if sys.platform == "win32":
+        from display_ctl import vdd_off
+        from screens import Screens
+        from windows_capture import WindowsScreenSource
+
+        return (Screens(),
+                lambda names: WindowsScreenSource.open_all(names, args.quality, not args.no_cursor),
+                vdd_off)
+    import linux_screens
+
+    screens = linux_screens.MutterScreens(linux_screens.MutterMonitors(), linux_screens.RealLayout(),
+                                         linux_screens.Flicker(), linux_screens.MutterDisplay())
+    return (screens, lambda names: linux_screens.open_sources(screens, names, args.quality),
+            lambda: False)
+
+
 def run_auto(args, stop=None, status=None) -> int:
     """Show one virtual monitor per connected device until `stop` (threading.Event) is set.
 
     `status(state, text)` reports "waiting" / "connected" / "error" for a UI.
     """
+    screens, open_sources, off = _platform_screens(args)
     stop = stop or threading.Event()
     status = status or (lambda state, text: None)
     status("waiting", WAITING)
-    if vdd_off():
+    if off():
         print("virtual display off until a device connects.")
     changed = threading.Event()
 
@@ -170,9 +189,7 @@ def run_auto(args, stop=None, status=None) -> int:
         return M0Host(slot, fps=args.fps, reconfig=not args.no_reconfig)
 
     supervisor = Supervisor(
-        Screens(),
-        lambda names: WindowsScreenSource.open_all(names, args.quality, not args.no_cursor),
-        M0Host.list_serials,
+        screens, open_sources, M0Host.list_serials,
         lambda serial: Session(serial, make_host, changed),
         status)
     try:

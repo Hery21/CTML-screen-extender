@@ -1,40 +1,44 @@
-# CTML Screen
+# CTML app for the iPad 3
 
-An iPad 3 app that shows a Windows PC's extended screen over USB, driven by
-[CTML](../README.md), the Windows host in this repository. It replaces Splashtop's Wired XDisplay app: it listens where XDisplay
-does (`127.0.0.1:6789`, reached through usbmux) and speaks the same protocol, so CTML needs no
-changes.
+An iPad 3 app that shows a PC's extended screen over USB, driven by [CTML](../README.md), the host
+in this repository (Windows, or Ubuntu with GNOME). It listens on `127.0.0.1:6789`, reached through
+usbmux, and speaks the protocol in [docs/protocol.md](docs/protocol.md).
 
-Built for the A5X (armv7, iOS 9.3.5, 1 GB RAM). Faster than XDisplay because:
+Built for the A5X (armv7, iOS 9.3.x, 1 GB RAM), so it is tuned for a slow CPU:
 
-- each JPEG is decoded on a background queue into a bitmap Core Animation can use as is
-  (XDisplay decoded on the main thread inside a `UIImageView`);
-- only the newest frame is kept, so a slow frame is dropped instead of building up lag;
-- the main thread only swaps one layer's contents.
+- up to two JPEGs decode at once, one per core, off the main thread;
+- the image is handed to Core Animation undecoded, so iOS decodes it with its own fast path;
+- only the newest frame is kept, so a slow frame is dropped instead of building up lag.
 
-**Status: written, not yet compiled or run on the device.** See [AGENTS.md](AGENTS.md).
+A small green counter in the top-left corner shows frames received and shown per second.
+
+**Status:** built, installed and run on a jailbroken iPad 3 against CTML on Ubuntu. Not yet run
+against the Windows host. See [AGENTS.md](AGENTS.md).
 
 ## Requirements
 
-- A jailbroken iPad 3 with OpenSSH (and `uicache`, from UIKit Tools).
-- A build machine with [Theos](https://theos.dev) and the iOS 9.3 SDK, Python 3 and a C compiler.
-- CTML on the Windows PC.
+- A jailbroken iPad 3 with AppSync Unified (to install an unsigned app).
+- A build machine with [Theos](https://theos.dev) and the iOS 9.3 SDK, Python 3, a C compiler and
+  libimobiledevice (`ideviceinstaller`).
+- CTML on the PC.
 
 ## Build and install
 
 ```sh
 git clone --recurse-submodules https://github.com/Hery21/CTML-screen-extender && cd CTML-screen-extender/ipad
 python3 tests/check_proto.py      # protocol tests, against HASHI's host codecs
-./build.sh                        # tests, then packages/*.deb for armv7
-iproxy 2222 22 &                  # SSH to the iPad over USB (libimobiledevice)
-make install THEOS_DEVICE_IP=localhost THEOS_DEVICE_PORT=2222
+THEOS=~/theos make stage FINALPACKAGE=1
+mkdir -p /tmp/ctml/Payload && cp -r .theos/_/Applications/CTMLScreen.app /tmp/ctml/Payload/
+(cd /tmp/ctml && zip -qr CTML.ipa Payload)
+ideviceinstaller install /tmp/ctml/CTML.ipa     # over USB, no SSH
 ```
 
-Then on the iPad open **CTML Screen** (quit XDisplay first: only one app can own port 6789), and
-start CTML on the PC.
+Then open **CTML** on the iPad and start CTML on the PC. Only one app can own port 6789 at a time.
 
-To try the app without CTML: `python3 tools/mock_agent.py --jpeg frames/` streams JPEG files to it
-and prints what it sends back.
+`./build.sh` builds a `.deb` instead, for installing with `dpkg` over SSH.
+
+To try the app without a host: `python3 tools/mock_agent.py --jpeg frames/` streams JPEG files to
+it and prints what it sends back.
 
 ## Layout
 
@@ -46,8 +50,7 @@ and prints what it sends back.
 | `src/ScreenViewController.m` | Full-screen view and the newest-frame pipeline |
 | `tests/` | Protocol tests |
 | `docs/protocol.md` | The wire protocol, device side |
-| `docs/research/ipa-analysis.md` | How XDisplay 1.2.3 works and why it is slow |
-| `tools/` | Mock PC host and the IPA analysis scripts |
+| `tools/` | Mock PC host, icon script and protocol analysis scripts |
 | `../vendor/hashi` | Host-side protocol codecs (the repository's submodule) |
 
 ## Limits

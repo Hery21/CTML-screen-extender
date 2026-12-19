@@ -4,6 +4,9 @@
 
 #import "FrameDecoder.h"
 
+// The A5X has two cores; two decodes in flight roughly double the frames it can decode per second.
+static const NSUInteger kDecodeWorkers = 2;
+
 // usbmux forwards the PC to this loopback port, where Splashtop's XDisplay app also listens.
 static const uint16_t kXDisplayPort = 6789;
 
@@ -13,7 +16,19 @@ static const uint16_t kXDisplayPort = 6789;
     HostListener* _listener;
     dispatch_queue_t _decodeQueue;
     NSData* _pendingFrame; // newest undecoded frame; guarded by @synchronized (self)
-    BOOL _decoding;
+    NSUInteger _pendingSeq; // sequence number of _pendingFrame
+    NSUInteger _nextSeq;
+    NSUInteger _newestDecodedSeq; // frames older than this are discarded after decoding
+    NSUInteger _workers; // running decode loops, at most kDecodeWorkers
+    // Measurement: filled on the decode queue and main thread, reset once a second.
+    UILabel* _stats;
+    NSUInteger _received; // guarded by @synchronized (self)
+    NSUInteger _shown;
+    double _decodeSeconds;
+    CFTimeInterval _statsStart;
+    CGImageRef _readyImage; // newest decoded frame awaiting the main thread; guarded by @synchronized (self)
+    double _readyDecodeSeconds;
+    BOOL _commitScheduled;
 }
 
 - (void)loadView
@@ -35,6 +50,11 @@ static const uint16_t kXDisplayPort = 6789;
     _status.text = @"Waiting for the PC…";
     [root addSubview:_status];
 
+    _stats = [[UILabel alloc] initWithFrame:CGRectMake(8, 8, 400, 24)];
+    _stats.textColor = [UIColor greenColor];
+    _stats.font = [UIFont fontWithName:@"Menlo" size:14];
+    [root addSubview:_stats];
+
     self.view = root;
 }
 
@@ -47,7 +67,7 @@ static const uint16_t kXDisplayPort = 6789;
     uint32_t width = (uint32_t)(MAX(points.width, points.height) * scale);
     uint32_t height = (uint32_t)(MIN(points.width, points.height) * scale);
 
-    _decodeQueue = dispatch_queue_create("ctml.screen.decode", DISPATCH_QUEUE_SERIAL);
+    _decodeQueue = dispatch_queue_create("ctml.screen.decode", DISPATCH_QUEUE_CONCURRENT);
     _listener = [[HostListener alloc] initWithPort:kXDisplayPort width:width height:height];
     _listener.delegate = self;
     [_listener start];
@@ -87,16 +107,16 @@ static const uint16_t kXDisplayPort = 6789;
 - (void)hostListener:(HostListener*)listener didReceiveFrame:(NSData*)jpeg
 {
     BOOL startDecoder;
-    @synchronized(self)
-    {
+    @synchronized(self) {
         _pendingFrame = jpeg;
-        startDecoder = !_decoding;
-        _decoding = YES;
+        _pendingSeq = ++_nextSeq;
+        _received++;
+        startDecoder = _workers < kDecodeWorkers;
+        if (startDecoder)
+            _workers++;
     }
     if (startDecoder)
-        dispatch_async(_decodeQueue, ^{
-            [self decodePendingFrames];
-        });
+        dispatch_async(_decodeQueue, ^{ [self decodePendingFrames]; });
 }
 
 #pragma mark - Decode queue
@@ -106,30 +126,80 @@ static const uint16_t kXDisplayPort = 6789;
     for (;;) {
         @autoreleasepool {
             NSData* jpeg;
-            @synchronized(self)
-            {
+            NSUInteger seq;
+            @synchronized(self) {
                 jpeg = _pendingFrame;
+                seq = _pendingSeq;
                 _pendingFrame = nil;
                 if (!jpeg) {
-                    _decoding = NO;
+                    _workers--;
                     return;
                 }
             }
+            CFTimeInterval began = CACurrentMediaTime();
             CGImageRef image = FrameDecoderCreateImage(jpeg);
             if (!image)
                 continue;
-            // Synchronous: at most one decoded frame waits for the main thread, so a slow
-            // screen drops frames instead of falling behind.
-            dispatch_sync(dispatch_get_main_queue(), ^{
-                [CATransaction begin];
-                [CATransaction setDisableActions:YES];
-                self->_screen.layer.contents = (__bridge id)image;
-                [CATransaction commit];
-                self->_status.hidden = YES;
-            });
-            CGImageRelease(image);
+            double decodeSeconds = CACurrentMediaTime() - began;
+            // Hand over without waiting, so the next frame decodes while the main thread commits
+            // this one; a frame the main thread has not taken yet is replaced by the newer one.
+            BOOL schedule;
+            @synchronized(self) {
+                if (seq < _newestDecodedSeq) { // the other worker finished a newer frame first
+                    CGImageRelease(image);
+                    continue;
+                }
+                _newestDecodedSeq = seq;
+                CGImageRelease(_readyImage);
+                _readyImage = image;
+                _readyDecodeSeconds = decodeSeconds;
+                schedule = !_commitScheduled;
+                _commitScheduled = YES;
+            }
+            if (schedule)
+                dispatch_async(dispatch_get_main_queue(), ^{ [self commitReadyImage]; });
         }
     }
+}
+
+#pragma mark - Main thread
+
+- (void)commitReadyImage
+{
+    CGImageRef image;
+    double decodeSeconds;
+    @synchronized(self) {
+        image = _readyImage;
+        decodeSeconds = _readyDecodeSeconds;
+        _readyImage = NULL;
+        _commitScheduled = NO;
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _screen.layer.contents = (__bridge id)image;
+    [CATransaction commit];
+    _status.hidden = YES;
+    CGImageRelease(image);
+    [self countShownFrame:decodeSeconds];
+}
+
+- (void)countShownFrame:(double)decodeSeconds
+{
+    _shown++;
+    _decodeSeconds += decodeSeconds;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - _statsStart < 1)
+        return;
+    NSUInteger received;
+    @synchronized(self) {
+        received = _received;
+        _received = 0;
+    }
+    _stats.text = [NSString stringWithFormat:@"recv %lu  shown %lu  decode %.0f ms", (unsigned long)received,
+                            (unsigned long)_shown, _decodeSeconds / _shown * 1000];
+    _shown = 0;
+    _decodeSeconds = 0;
+    _statsStart = now;
 }
 
 @end

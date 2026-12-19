@@ -18,13 +18,14 @@ Must also be **faster** than XDisplay on the A5X. Why XDisplay is slow and what 
 | Piece | State |
 | --- | --- |
 | Protocol | Decoded and documented: [docs/protocol.md](docs/protocol.md). Checked against HASHI's codecs. |
-| `src/proto.c` | Written test-first. **Not yet compiled by a real C compiler**: the Windows PC has none. Its logic was checked by a throwaway Python mirror running `tests/check_proto.py`. |
-| App (`src/*.m`) | Written, **never compiled or run**. |
-| Build | Theos, armv7, iOS 9.3 SDK. Never run for this repo. |
-| Install | Jailbreak: Theos `.deb` over SSH. Never run. |
+| `src/proto.c` | Compiled with gcc (`-Wall -Werror`, also with ASan and UBSan); `tests/check_proto.py` passes. |
+| App (`src/*.m`) | Built for armv7 with `-Wall -Werror`, installed and run on a jailbroken iPad 3 with CTML on Ubuntu. Not run against the Windows host. |
+| Install | `ideviceinstaller` of an `.ipa` over USB (see step 5 below). |
 
-CTML already drives the user's iPad 3 with the stock XDisplay app at 1024×768, 30–35 fps when the
-screen changes. Use that as the baseline to beat.
+Measured on the iPad 3 at 1024×768 with the on-screen counter: the app keeps up with the host's
+frame rate on video. At 2048×1536 the forced software decode was too slow (103 ms a frame), which
+is why the image is now handed to Core Animation undecoded. The mouse is still slightly laggy: the
+pointer is part of the captured picture, so its delay is the delay of the whole pipeline.
 
 ## First steps on the build machine
 
@@ -34,9 +35,11 @@ screen changes. Use that as the baseline to beat.
 3. Install Theos and the iOS 9.3 SDK (see `../ipad3-hello/CLAUDE.md`; on Linux the armv7 link is
    unproven, fall back to cctools-port if it fails).
 4. `./build.sh` builds `packages/*.deb`.
-5. Install on the iPad (jailbroken, OpenSSH installed), over USB:
-   `iproxy 2222 22` then `make install THEOS_DEVICE_IP=localhost THEOS_DEVICE_PORT=2222`.
-   The user types the SSH password; never type or store it.
+5. Install on the iPad (jailbroken, AppSync installed), over USB, no SSH and no password: zip
+   `.theos/_/Applications/CTMLScreen.app` as `Payload/CTMLScreen.app` into an `.ipa`, then
+   `ideviceinstaller install CTMLScreen.ipa`. Verified on the iPad 3. The SSH route
+   (`make install`) fails on modern OpenSSH clients: the device only offers `ssh-rsa`, so it needs
+   `-oHostKeyAlgorithms=+ssh-rsa -oPubkeyAcceptedAlgorithms=+ssh-rsa`, and the user types the password.
 6. Quit XDisplay on the iPad, open **CTML Screen**, start CTML on the PC. Expect "Waiting for the
    PC…" then the desktop. Compare smoothness with stock XDisplay.
 
@@ -77,6 +80,7 @@ Without CTML, `tools/mock_agent.py` streams numbered JPEGs to the app and prints
 
 - Touch input: the app sends nothing; CTML ignores device input today (needs host work first).
 - Portrait and rotation: landscape only; the size is reported once per connection.
-- `kCGImageSourceShouldCacheImmediately` would avoid one bitmap copy; the explicit draw was chosen
-  because it is certain to decode off the main thread. Measure before changing.
+- Why drawing the undecoded image is faster than a forced decode (probably iOS's hardware JPEG path).
+  Only measured, not confirmed.
+- Mouse lag; diff-JPEG (HASHI cannot produce it and its format is undocumented).
 - Whether iOS 9 invalidates the listening socket when backgrounded (the code recreates it if so).
