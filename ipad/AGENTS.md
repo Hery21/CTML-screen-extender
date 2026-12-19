@@ -34,9 +34,11 @@ screen changes. Use that as the baseline to beat.
 3. Install Theos and the iOS 9.3 SDK (see `../ipad3-hello/CLAUDE.md`; on Linux the armv7 link is
    unproven, fall back to cctools-port if it fails).
 4. `./build.sh` builds `packages/*.deb`.
-5. Install on the iPad (jailbroken, OpenSSH installed), over USB:
-   `iproxy 2222 22` then `make install THEOS_DEVICE_IP=localhost THEOS_DEVICE_PORT=2222`.
-   The user types the SSH password; never type or store it.
+5. Install on the iPad (jailbroken, AppSync installed), over USB, no SSH and no password: zip
+   `.theos/_/Applications/CTMLScreen.app` as `Payload/CTMLScreen.app` into an `.ipa`, then
+   `ideviceinstaller install CTMLScreen.ipa`. Verified on the iPad 3. The SSH route
+   (`make install`) fails on modern OpenSSH clients: the device only offers `ssh-rsa`, so it needs
+   `-oHostKeyAlgorithms=+ssh-rsa -oPubkeyAcceptedAlgorithms=+ssh-rsa`, and the user types the password.
 6. Quit XDisplay on the iPad, open **CTML Screen**, start CTML on the PC. Expect "Waiting for the
    PC…" then the desktop. Compare smoothness with stock XDisplay.
 
