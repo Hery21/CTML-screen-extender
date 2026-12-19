@@ -10,8 +10,6 @@ Built for the A5X (armv7, iOS 9.3.x, 1 GB RAM), so it is tuned for a slow CPU:
 - the image is handed to Core Animation undecoded, so iOS decodes it with its own fast path;
 - only the newest frame is kept, so a slow frame is dropped instead of building up lag.
 
-A small green counter in the top-left corner shows frames received and shown per second.
-
 **Status:** built, installed and run on a jailbroken iPad 3 against CTML on Ubuntu. Not yet run
 against the Windows host. See [AGENTS.md](AGENTS.md).
 

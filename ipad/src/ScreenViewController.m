@@ -20,14 +20,7 @@ static const uint16_t kXDisplayPort = 6789;
     NSUInteger _nextSeq;
     NSUInteger _newestDecodedSeq; // frames older than this are discarded after decoding
     NSUInteger _workers; // running decode loops, at most kDecodeWorkers
-    // Measurement: filled on the decode queue and main thread, reset once a second.
-    UILabel* _stats;
-    NSUInteger _received; // guarded by @synchronized (self)
-    NSUInteger _shown;
-    double _decodeSeconds;
-    CFTimeInterval _statsStart;
     CGImageRef _readyImage; // newest decoded frame awaiting the main thread; guarded by @synchronized (self)
-    double _readyDecodeSeconds;
     BOOL _commitScheduled;
 }
 
@@ -49,11 +42,6 @@ static const uint16_t kXDisplayPort = 6789;
     _status.font = [UIFont systemFontOfSize:28];
     _status.text = @"Waiting for the PC…";
     [root addSubview:_status];
-
-    _stats = [[UILabel alloc] initWithFrame:CGRectMake(8, 8, 400, 24)];
-    _stats.textColor = [UIColor greenColor];
-    _stats.font = [UIFont fontWithName:@"Menlo" size:14];
-    [root addSubview:_stats];
 
     self.view = root;
 }
@@ -110,7 +98,6 @@ static const uint16_t kXDisplayPort = 6789;
     @synchronized(self) {
         _pendingFrame = jpeg;
         _pendingSeq = ++_nextSeq;
-        _received++;
         startDecoder = _workers < kDecodeWorkers;
         if (startDecoder)
             _workers++;
@@ -136,11 +123,9 @@ static const uint16_t kXDisplayPort = 6789;
                     return;
                 }
             }
-            CFTimeInterval began = CACurrentMediaTime();
             CGImageRef image = FrameDecoderCreateImage(jpeg);
             if (!image)
                 continue;
-            double decodeSeconds = CACurrentMediaTime() - began;
             // Hand over without waiting, so the next frame decodes while the main thread commits
             // this one; a frame the main thread has not taken yet is replaced by the newer one.
             BOOL schedule;
@@ -152,7 +137,6 @@ static const uint16_t kXDisplayPort = 6789;
                 _newestDecodedSeq = seq;
                 CGImageRelease(_readyImage);
                 _readyImage = image;
-                _readyDecodeSeconds = decodeSeconds;
                 schedule = !_commitScheduled;
                 _commitScheduled = YES;
             }
@@ -167,10 +151,8 @@ static const uint16_t kXDisplayPort = 6789;
 - (void)commitReadyImage
 {
     CGImageRef image;
-    double decodeSeconds;
     @synchronized(self) {
         image = _readyImage;
-        decodeSeconds = _readyDecodeSeconds;
         _readyImage = NULL;
         _commitScheduled = NO;
     }
@@ -180,26 +162,6 @@ static const uint16_t kXDisplayPort = 6789;
     [CATransaction commit];
     _status.hidden = YES;
     CGImageRelease(image);
-    [self countShownFrame:decodeSeconds];
-}
-
-- (void)countShownFrame:(double)decodeSeconds
-{
-    _shown++;
-    _decodeSeconds += decodeSeconds;
-    CFTimeInterval now = CACurrentMediaTime();
-    if (now - _statsStart < 1)
-        return;
-    NSUInteger received;
-    @synchronized(self) {
-        received = _received;
-        _received = 0;
-    }
-    _stats.text = [NSString stringWithFormat:@"recv %lu  shown %lu  decode %.0f ms", (unsigned long)received,
-                            (unsigned long)_shown, _decodeSeconds / _shown * 1000];
-    _shown = 0;
-    _decodeSeconds = 0;
-    _statsStart = now;
 }
 
 @end
