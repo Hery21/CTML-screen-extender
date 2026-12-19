@@ -12,8 +12,14 @@ class FakeSource:
     def set_target(self, w, h):
         pass
 
+    def __init__(self):
+        self.pointer_events = []
+
     def next_payload(self):
         return FAKE_JPEG
+
+    def pointer(self, code, x, y):
+        self.pointer_events.append((code, x, y))
 
     def close(self):
         pass
@@ -32,6 +38,12 @@ class FakeSocket:
     def recv(self, n):
         chunk, self._recv = self._recv[:n], self._recv[n:]
         return chunk  # b"" once exhausted
+
+    def settimeout(self, t):
+        pass
+
+    def gettimeout(self):
+        return None
 
     def close(self):
         pass
