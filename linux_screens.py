@@ -93,6 +93,10 @@ class MutterScreens:
     def node_id(self, name: str) -> int:
         return self._monitors[name].node_id
 
+    def pointer(self, name: str, size) -> MutterPointer:
+        monitor = self._monitors[name]
+        return MutterPointer(monitor.pointer_call, monitor.stream_path, size)
+
 
 # -- the real thing: needs GNOME, D-Bus and GStreamer (not covered by the offline tests) --
 
@@ -138,6 +142,7 @@ class VirtualMonitor:
                 "RecordVirtual", GLib.Variant.new_tuple(g.to_glib_variant_dict(props)),
                 0, -1, None).unpack()[0]
             self.stream_path = stream_path
+            self.pointer_call = self._pointer_call
             stream = proxy(g.SCREEN_CAST_BUS_NAME, stream_path, g.SCREEN_CAST_STREAM_IFACE)
             loop, found = GLib.MainLoop(context), []
 
@@ -164,6 +169,13 @@ class VirtualMonitor:
             raise
         finally:
             context.pop_thread_default()
+
+    _SIGNATURES = {"NotifyPointerMotionAbsolute": "(sdd)", "NotifyPointerButton": "(ib)"}
+
+    def _pointer_call(self, method: str, args: tuple) -> None:
+        from gi.repository import GLib
+
+        self._remote.call_sync(method, GLib.Variant(self._SIGNATURES[method], args), 0, -1, None)
 
     def close(self) -> None:
         try:
@@ -312,6 +324,28 @@ class RealLayout:
         self._saved = None
 
 
+class MutterPointer:
+    """Injects the device's touches into one virtual monitor through the RemoteDesktop session.
+
+    call(method, args) makes the D-Bus call; size() is the monitor's size in pixels, or None
+    before its first frame.
+    """
+
+    def __init__(self, call, stream_path: str, size) -> None:
+        self._call, self._stream, self._size = call, stream_path, size
+
+    def handle(self, code: int, x: int, y: int) -> None:
+        import hashi_gnome as g
+
+        size = self._size()
+        if size is None:
+            return
+        width, height = size
+        x, y = min(max(x, 0), width), min(max(y, 0), height)  # a drag may stray past the edge
+        for step in g.plan_injection(code, x, y, stream_path=self._stream, width=width, height=height):
+            self._call(step.method, step.args)
+
+
 class PipeWireSource:
     """Frames of one virtual monitor as JPEG, at whatever size the monitor currently has."""
 
@@ -321,6 +355,7 @@ class PipeWireSource:
         self._last: bytes | None = None
         self.frame_size: tuple[int, int] | None = None
         self._hz: int | None = None
+        self.input = None  # a MutterPointer, once the owner has one
         self._pipeline = None
         self._start()
 
@@ -345,6 +380,10 @@ class PipeWireSource:
 
     def refresh_hz(self) -> int | None:
         return self._hz
+
+    def pointer(self, code: int, x: int, y: int) -> None:
+        if self.input is not None:
+            self.input.handle(code, x, y)
 
     def next_payload(self) -> bytes:
         from gi.repository import Gst
@@ -390,4 +429,7 @@ class PipeWireSource:
 
 
 def open_sources(screens: MutterScreens, names: list[str], quality: int) -> dict[str, PipeWireSource]:
-    return {name: PipeWireSource(screens.node_id(name), quality) for name in names}
+    sources = {name: PipeWireSource(screens.node_id(name), quality) for name in names}
+    for name, source in sources.items():
+        source.input = screens.pointer(name, lambda source=source: source.frame_size)
+    return sources

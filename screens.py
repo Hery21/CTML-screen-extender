@@ -87,3 +87,10 @@ class ScreenSlot:
 
     def set_target(self, width: int, height: int) -> None:
         pass  # frames are sent at native size
+
+    def pointer(self, code: int, x: int, y: int) -> None:
+        """A touch on the device: passed to the source, which knows how to inject it."""
+        with self._lock:
+            source = self._source
+        if source is not None and hasattr(source, "pointer"):
+            source.pointer(code, x, y)
