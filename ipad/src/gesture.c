@@ -8,10 +8,7 @@ static int put(xd_pointer_action* out, int n, uint32_t event, int32_t x, int32_t
     return n + 1;
 }
 
-void xd_gesture_init(xd_gesture* g)
-{
-    g->state = IDLE;
-}
+void xd_gesture_init(xd_gesture* g) { g->state = IDLE; }
 
 int xd_gesture_begin(xd_gesture* g, int32_t x, int32_t y, xd_pointer_action* out)
 {

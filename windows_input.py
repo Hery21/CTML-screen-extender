@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-MOVE, LEFTDOWN, LEFTUP = 0x0001, 0x0002, 0x0004
+MOVE, LEFTDOWN, LEFTUP, RIGHTDOWN, RIGHTUP = 0x0001, 0x0002, 0x0004, 0x0008, 0x0010
 VIRTUALDESK, ABSOLUTE = 0x4000, 0x8000
 MOVE_TO = MOVE | VIRTUALDESK | ABSOLUTE
-DOWN, UP, POINTER_MOVE = 5, 6, 10  # the device's event codes
+DOWN, UP, RIGHT_DOWN, RIGHT_UP, POINTER_MOVE = 5, 6, 8, 9, 10  # the device's event codes
 
 
 class WindowsPointer:
@@ -16,7 +16,7 @@ class WindowsPointer:
         self._mode, self._metrics, self._send = mode, metrics, send
 
     def handle(self, code: int, x: int, y: int) -> None:
-        buttons = {DOWN: [LEFTDOWN], UP: [LEFTUP], POINTER_MOVE: []}
+        buttons = {DOWN: [LEFTDOWN], UP: [LEFTUP], RIGHT_DOWN: [RIGHTDOWN], RIGHT_UP: [RIGHTUP], POINTER_MOVE: []}
         mode = self._mode()
         if mode is None or code not in buttons:
             return

@@ -3,6 +3,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #import "FrameDecoder.h"
+#include "gesture.h"
 #include "proto.h"
 #include "touchmap.h"
 
@@ -26,6 +27,7 @@ static const uint16_t kXDisplayPort = 6789;
     BOOL _commitScheduled;
     CGSize _imageSize; // pixels of the frame on screen; main thread
     UITouch* _activeTouch; // the one finger that drives the pointer
+    xd_gesture _gesture;
 }
 
 - (void)loadView
@@ -171,14 +173,27 @@ static const uint16_t kXDisplayPort = 6789;
 
 #pragma mark - Touch (main thread)
 
-// One finger acts as the mouse: down, move and up at the point of the streamed screen under it.
-- (void)sendPointerEvent:(uint32_t)event touch:(UITouch*)touch
+// How long a finger must stay put to count as a right click.
+static const NSTimeInterval kHoldSeconds = 0.5;
+
+// One finger acts as the mouse; xd_gesture decides what it means.
+- (void)sendActions:(const xd_pointer_action*)actions count:(int)count
+{
+    for (int i = 0; i < count; i++)
+        [_listener sendPointerEvent:actions[i].event x:actions[i].x y:actions[i].y];
+}
+
+- (void)mapTouch:(UITouch*)touch toX:(int32_t*)x y:(int32_t*)y
 {
     CGPoint p = [touch locationInView:_screen];
     CGSize view = _screen.bounds.size;
-    int32_t x, y;
-    xd_map_touch(view.width, view.height, _imageSize.width, _imageSize.height, p.x, p.y, &x, &y);
-    [_listener sendPointerEvent:event x:x y:y];
+    xd_map_touch(view.width, view.height, _imageSize.width, _imageSize.height, p.x, p.y, x, y);
+}
+
+- (void)holdTimerFired
+{
+    xd_pointer_action out[XD_GESTURE_MAX_ACTIONS];
+    [self sendActions:out count:xd_gesture_hold(&_gesture, out)];
 }
 
 - (void)touchesBegan:(NSSet*)touches withEvent:(UIEvent*)event
@@ -186,26 +201,45 @@ static const uint16_t kXDisplayPort = 6789;
     if (_activeTouch)
         return;
     _activeTouch = [touches anyObject];
-    [self sendPointerEvent:XD_POINTER_DOWN touch:_activeTouch];
+    int32_t x, y;
+    [self mapTouch:_activeTouch toX:&x y:&y];
+    xd_pointer_action out[XD_GESTURE_MAX_ACTIONS];
+    xd_gesture_init(&_gesture);
+    [self sendActions:out count:xd_gesture_begin(&_gesture, x, y, out)];
+    [self performSelector:@selector(holdTimerFired) withObject:nil afterDelay:kHoldSeconds];
 }
 
 - (void)touchesMoved:(NSSet*)touches withEvent:(UIEvent*)event
 {
-    if ([touches containsObject:_activeTouch])
-        [self sendPointerEvent:XD_POINTER_MOVE touch:_activeTouch];
+    if (![touches containsObject:_activeTouch])
+        return;
+    int32_t x, y;
+    [self mapTouch:_activeTouch toX:&x y:&y];
+    xd_pointer_action out[XD_GESTURE_MAX_ACTIONS];
+    [self sendActions:out count:xd_gesture_move(&_gesture, x, y, out)];
+}
+
+- (void)finishTouch:(NSSet*)touches cancelled:(BOOL)cancelled
+{
+    if (![touches containsObject:_activeTouch])
+        return;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(holdTimerFired) object:nil];
+    int32_t x, y;
+    [self mapTouch:_activeTouch toX:&x y:&y];
+    xd_pointer_action out[XD_GESTURE_MAX_ACTIONS];
+    int n = cancelled ? xd_gesture_cancel(&_gesture, x, y, out) : xd_gesture_end(&_gesture, x, y, out);
+    [self sendActions:out count:n];
+    _activeTouch = nil;
 }
 
 - (void)touchesEnded:(NSSet*)touches withEvent:(UIEvent*)event
 {
-    if (![touches containsObject:_activeTouch])
-        return;
-    [self sendPointerEvent:XD_POINTER_UP touch:_activeTouch];
-    _activeTouch = nil;
+    [self finishTouch:touches cancelled:NO];
 }
 
 - (void)touchesCancelled:(NSSet*)touches withEvent:(UIEvent*)event
 {
-    [self touchesEnded:touches withEvent:event];
+    [self finishTouch:touches cancelled:YES];
 }
 
 @end
