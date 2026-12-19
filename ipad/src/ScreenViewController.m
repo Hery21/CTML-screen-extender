@@ -14,6 +14,12 @@ static const uint16_t kXDisplayPort = 6789;
     dispatch_queue_t _decodeQueue;
     NSData* _pendingFrame; // newest undecoded frame; guarded by @synchronized (self)
     BOOL _decoding;
+    // Measurement: filled on the decode queue and main thread, reset once a second.
+    UILabel* _stats;
+    NSUInteger _received; // guarded by @synchronized (self)
+    NSUInteger _shown;
+    double _decodeSeconds;
+    CFTimeInterval _statsStart;
 }
 
 - (void)loadView
@@ -34,6 +40,11 @@ static const uint16_t kXDisplayPort = 6789;
     _status.font = [UIFont systemFontOfSize:28];
     _status.text = @"Waiting for the PC…";
     [root addSubview:_status];
+
+    _stats = [[UILabel alloc] initWithFrame:CGRectMake(8, 8, 400, 24)];
+    _stats.textColor = [UIColor greenColor];
+    _stats.font = [UIFont fontWithName:@"Menlo" size:14];
+    [root addSubview:_stats];
 
     self.view = root;
 }
@@ -90,6 +101,7 @@ static const uint16_t kXDisplayPort = 6789;
     @synchronized(self)
     {
         _pendingFrame = jpeg;
+        _received++;
         startDecoder = !_decoding;
         _decoding = YES;
     }
@@ -115,9 +127,11 @@ static const uint16_t kXDisplayPort = 6789;
                     return;
                 }
             }
+            CFTimeInterval began = CACurrentMediaTime();
             CGImageRef image = FrameDecoderCreateImage(jpeg);
             if (!image)
                 continue;
+            double decodeSeconds = CACurrentMediaTime() - began;
             // Synchronous: at most one decoded frame waits for the main thread, so a slow
             // screen drops frames instead of falling behind.
             dispatch_sync(dispatch_get_main_queue(), ^{
@@ -126,10 +140,33 @@ static const uint16_t kXDisplayPort = 6789;
                 self->_screen.layer.contents = (__bridge id)image;
                 [CATransaction commit];
                 self->_status.hidden = YES;
+                [self countShownFrame:decodeSeconds];
             });
             CGImageRelease(image);
         }
     }
+}
+
+#pragma mark - Measurement (main thread)
+
+- (void)countShownFrame:(double)decodeSeconds
+{
+    _shown++;
+    _decodeSeconds += decodeSeconds;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - _statsStart < 1)
+        return;
+    NSUInteger received;
+    @synchronized(self)
+    {
+        received = _received;
+        _received = 0;
+    }
+    _stats.text = [NSString stringWithFormat:@"recv %lu  shown %lu  decode %.0f ms", (unsigned long)received,
+        (unsigned long)_shown, _decodeSeconds / _shown * 1000];
+    _shown = 0;
+    _decodeSeconds = 0;
+    _statsStart = now;
 }
 
 @end
