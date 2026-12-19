@@ -8,7 +8,8 @@ CGImageRef FrameDecoderCreateImage(NSData* jpeg)
     if (!source)
         return NULL;
     // Decode here, on the caller's queue, instead of lazily on the main thread at commit.
-    CFDictionaryRef options = (__bridge CFDictionaryRef) @{ (__bridge id)kCGImageSourceShouldCacheImmediately : @YES };
+    CFDictionaryRef options = (__bridge CFDictionaryRef)
+        @{(__bridge id)kCGImageSourceShouldCacheImmediately : @YES};
     CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, options);
     CFRelease(source);
     return image;

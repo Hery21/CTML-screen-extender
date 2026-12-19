@@ -101,17 +101,14 @@ static const uint16_t kXDisplayPort = 6789;
 - (void)hostListener:(HostListener*)listener didReceiveFrame:(NSData*)jpeg
 {
     BOOL startDecoder;
-    @synchronized(self)
-    {
+    @synchronized(self) {
         _pendingFrame = jpeg;
         _received++;
         startDecoder = !_decoding;
         _decoding = YES;
     }
     if (startDecoder)
-        dispatch_async(_decodeQueue, ^{
-            [self decodePendingFrames];
-        });
+        dispatch_async(_decodeQueue, ^{ [self decodePendingFrames]; });
 }
 
 #pragma mark - Decode queue
@@ -121,8 +118,7 @@ static const uint16_t kXDisplayPort = 6789;
     for (;;) {
         @autoreleasepool {
             NSData* jpeg;
-            @synchronized(self)
-            {
+            @synchronized(self) {
                 jpeg = _pendingFrame;
                 _pendingFrame = nil;
                 if (!jpeg) {
@@ -138,8 +134,7 @@ static const uint16_t kXDisplayPort = 6789;
             // Hand over without waiting, so the next frame decodes while the main thread commits
             // this one; a frame the main thread has not taken yet is replaced by the newer one.
             BOOL schedule;
-            @synchronized(self)
-            {
+            @synchronized(self) {
                 CGImageRelease(_readyImage);
                 _readyImage = image;
                 _readyDecodeSeconds = decodeSeconds;
@@ -147,9 +142,7 @@ static const uint16_t kXDisplayPort = 6789;
                 _commitScheduled = YES;
             }
             if (schedule)
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [self commitReadyImage];
-                });
+                dispatch_async(dispatch_get_main_queue(), ^{ [self commitReadyImage]; });
         }
     }
 }
@@ -160,8 +153,7 @@ static const uint16_t kXDisplayPort = 6789;
 {
     CGImageRef image;
     double decodeSeconds;
-    @synchronized(self)
-    {
+    @synchronized(self) {
         image = _readyImage;
         decodeSeconds = _readyDecodeSeconds;
         _readyImage = NULL;
@@ -184,13 +176,12 @@ static const uint16_t kXDisplayPort = 6789;
     if (now - _statsStart < 1)
         return;
     NSUInteger received;
-    @synchronized(self)
-    {
+    @synchronized(self) {
         received = _received;
         _received = 0;
     }
     _stats.text = [NSString stringWithFormat:@"recv %lu  shown %lu  decode %.0f ms", (unsigned long)received,
-        (unsigned long)_shown, _decodeSeconds / _shown * 1000];
+                            (unsigned long)_shown, _decodeSeconds / _shown * 1000];
     _shown = 0;
     _decodeSeconds = 0;
     _statsStart = now;
