@@ -3,8 +3,11 @@
 #import <QuartzCore/QuartzCore.h>
 
 #import "FrameDecoder.h"
+#import "GestureTipView.h"
+#import "IdleView.h"
 #include "gesture.h"
 #include "proto.h"
+#include "screenstate.h"
 #include "touchmap.h"
 
 // The A5X has two cores; two decodes in flight roughly double the frames it can decode per second.
@@ -15,7 +18,10 @@ static const uint16_t kXDisplayPort = 6789;
 
 @implementation ScreenViewController {
     UIView* _screen;
-    UILabel* _status;
+    IdleView* _idle;
+    GestureTipView* _tip;
+    BOOL _tipShown; // once per launch
+    xd_screen _state;
     HostListener* _listener;
     dispatch_queue_t _decodeQueue;
     NSData* _pendingFrame; // newest undecoded frame; guarded by @synchronized (self)
@@ -41,13 +47,9 @@ static const uint16_t kXDisplayPort = 6789;
     _screen.layer.contentsGravity = kCAGravityResizeAspect;
     [root addSubview:_screen];
 
-    _status = [[UILabel alloc] initWithFrame:root.bounds];
-    _status.autoresizingMask = fill;
-    _status.textAlignment = NSTextAlignmentCenter;
-    _status.textColor = [UIColor lightGrayColor];
-    _status.font = [UIFont systemFontOfSize:28];
-    _status.text = @"Waiting for the PC…";
-    [root addSubview:_status];
+    _idle = [[IdleView alloc] initWithFrame:root.bounds];
+    [root addSubview:_idle];
+    xd_screen_init(&_state);
 
     self.view = root;
 }
@@ -60,6 +62,16 @@ static const uint16_t kXDisplayPort = 6789;
     CGFloat scale = [UIScreen mainScreen].scale;
     uint32_t width = (uint32_t)(MAX(points.width, points.height) * scale);
     uint32_t height = (uint32_t)(MIN(points.width, points.height) * scale);
+
+    // Stay awake while open: a sleeping iPad cannot take the PC's connection.
+    [UIApplication sharedApplication].idleTimerDisabled = YES;
+    UIDevice* device = [UIDevice currentDevice];
+    device.batteryMonitoringEnabled = YES; // charging means a cable is in
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(batteryChanged)
+                                                 name:UIDeviceBatteryStateDidChangeNotification
+                                               object:nil];
+    [self batteryChanged];
 
     _decodeQueue = dispatch_queue_create("ctml.screen.decode", DISPATCH_QUEUE_CONCURRENT);
     _listener = [[HostListener alloc] initWithPort:kXDisplayPort width:width height:height];
@@ -79,22 +91,84 @@ static const uint16_t kXDisplayPort = 6789;
 
 #pragma mark - HostListenerDelegate (listener thread)
 
+- (void)hostListenerDidListen:(HostListener*)listener
+{
+    dispatch_async(dispatch_get_main_queue(), ^{ [self applyEvent:XD_EV_BOUND]; });
+}
+
+- (void)hostListenerDidFailToListen:(HostListener*)listener
+{
+    dispatch_async(dispatch_get_main_queue(), ^{ [self applyEvent:XD_EV_BIND_FAILED]; });
+}
+
 - (void)hostListenerDidConnect:(HostListener*)listener
 {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [UIApplication sharedApplication].idleTimerDisabled = YES;
-        self->_status.text = @"Connected";
-    });
+    dispatch_async(dispatch_get_main_queue(), ^{ [self applyEvent:XD_EV_CONNECT]; });
 }
 
 - (void)hostListenerDidDisconnect:(HostListener*)listener
 {
     dispatch_async(dispatch_get_main_queue(), ^{
-        [UIApplication sharedApplication].idleTimerDisabled = NO;
         self->_screen.layer.contents = nil;
-        self->_status.text = @"Waiting for the PC…";
-        self->_status.hidden = NO;
+        [self applyEvent:XD_EV_DISCONNECT];
     });
+}
+
+#pragma mark - Screen state (main thread)
+
+static const NSTimeInterval kLostSeconds = 6;
+static const NSTimeInterval kTipSeconds = 7;
+
+- (void)applyEvent:(xd_screen_event_type)event
+{
+    xd_screen_state before = _state.state;
+    if (xd_screen_event(&_state, event) == before)
+        return;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(lostTimeout) object:nil];
+    if (_state.state == XD_SCREEN_STREAMING) {
+        [UIView animateWithDuration:0.3
+            animations:^{ self->_idle.alpha = 0; }
+            completion:^(BOOL done) { self->_idle.hidden = self->_state.state == XD_SCREEN_STREAMING; }];
+        [self showTipOnce];
+        return;
+    }
+    _idle.hidden = NO;
+    _idle.alpha = 1;
+    [_idle showState:_state.state];
+    if (_state.state == XD_SCREEN_LOST)
+        [self performSelector:@selector(lostTimeout) withObject:nil afterDelay:kLostSeconds];
+}
+
+- (void)lostTimeout
+{
+    [self applyEvent:XD_EV_LOST_TIMEOUT];
+}
+
+- (void)batteryChanged
+{
+    UIDeviceBatteryState state = [UIDevice currentDevice].batteryState;
+    [_idle setCablePlugged:state == UIDeviceBatteryStateCharging || state == UIDeviceBatteryStateFull];
+}
+
+- (void)showTipOnce
+{
+    if (_tipShown)
+        return;
+    _tipShown = YES;
+    CGSize view = self.view.bounds.size;
+    _tip = [[GestureTipView alloc]
+        initWithFrame:CGRectMake((view.width - 760) / 2, view.height - 290, 760, 250)];
+    [self.view addSubview:_tip];
+    [self performSelector:@selector(hideTip) withObject:nil afterDelay:kTipSeconds];
+}
+
+- (void)hideTip
+{
+    GestureTipView* tip = _tip;
+    _tip = nil;
+    [UIView animateWithDuration:0.3
+        animations:^{ tip.alpha = 0; }
+        completion:^(BOOL done) { [tip removeFromSuperview]; }];
 }
 
 // Keep only the newest frame; start the decoder if it is idle.
@@ -167,8 +241,8 @@ static const uint16_t kXDisplayPort = 6789;
     _screen.layer.contents = (__bridge id)image;
     _imageSize = CGSizeMake(CGImageGetWidth(image), CGImageGetHeight(image));
     [CATransaction commit];
-    _status.hidden = YES;
     CGImageRelease(image);
+    [self applyEvent:XD_EV_FRAME];
 }
 
 #pragma mark - Touch (main thread)
@@ -198,6 +272,10 @@ static const NSTimeInterval kHoldSeconds = 0.5;
 
 - (void)touchesBegan:(NSSet*)touches withEvent:(UIEvent*)event
 {
+    if (_tip) {
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideTip) object:nil];
+        [self hideTip];
+    }
     if (_activeTouch)
         return;
     _activeTouch = [touches anyObject];

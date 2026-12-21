@@ -89,9 +89,11 @@ static void OnFrame(void* ctx, const uint8_t* jpeg, size_t n)
         @autoreleasepool {
             int listenFd = [self openListener];
             if (listenFd < 0) {
+                [self.delegate hostListenerDidFailToListen:self];
                 sleep(1);
                 continue;
             }
+            [self.delegate hostListenerDidListen:self];
             for (int fd; (fd = accept(listenFd, NULL, NULL)) >= 0;) {
                 [self serveConnection:fd];
                 close(fd);

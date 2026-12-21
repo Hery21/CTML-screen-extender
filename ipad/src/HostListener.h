@@ -4,6 +4,8 @@
 
 // Called on the listener's own thread, never the main thread.
 @protocol HostListenerDelegate <NSObject>
+- (void)hostListenerDidListen:(HostListener*)listener;
+- (void)hostListenerDidFailToListen:(HostListener*)listener; // the port is taken; retried every second
 - (void)hostListenerDidConnect:(HostListener*)listener;
 - (void)hostListener:(HostListener*)listener didReceiveFrame:(NSData*)jpeg;
 - (void)hostListenerDidDisconnect:(HostListener*)listener;

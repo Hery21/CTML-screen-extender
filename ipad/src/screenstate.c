@@ -1,9 +1,6 @@
 #include "screenstate.h"
 
-void xd_screen_init(xd_screen* s)
-{
-    s->state = XD_SCREEN_WAITING;
-}
+void xd_screen_init(xd_screen* s) { s->state = XD_SCREEN_WAITING; }
 
 xd_screen_state xd_screen_event(xd_screen* s, xd_screen_event_type ev)
 {
