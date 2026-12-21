@@ -68,7 +68,7 @@ off += 4
 assert event(off) == (7, hs.POINTER_UP, 1000, 700)
 off += 16
 assert r[off:off + 4] == b"\x01\x0c\x00\x00", r[off:off + 4].hex()  # legacy reply stays native order
-assert struct.unpack("<III", r[off + 4:off + 16]) == (st.MSG_HELLO_ACK, 2048, 1536)  # HASHI only parses network order
+assert struct.unpack("<III", r[off + 4:off + 16]) == (st.MSG_HELLO_ACK, 1536, 2048)  # the new size, after a turn
 off += 16
 assert event(off) == (3, hs.POINTER_MOTION, 3, 2)  # after the legacy record: little-endian type 3
 assert len(r) == off + 16, f"{len(r) - off - 16} unexpected reply bytes"
