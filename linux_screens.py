@@ -368,8 +368,11 @@ class MutterPointer:
             return
         width, height = size
         x, y = min(max(x, 0), width), min(max(y, 0), height)  # a drag may stray past the edge
-        for step in g.plan_injection(code, x, y, stream_path=self._stream, width=width, height=height):
-            self._call(step.method, step.args)
+        try:
+            for step in g.plan_injection(code, x, y, stream_path=self._stream, width=width, height=height):
+                self._call(step.method, step.args)
+        except Exception as exc:  # noqa: BLE001 - e.g. the session is gone while the monitor closes
+            print(f"touch not delivered ({str(exc)[:80]}).")
 
 
 class PipeWireSource:

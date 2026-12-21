@@ -122,7 +122,9 @@ class Supervisor:
         turned = False
         for serial, session in self._sessions.items():
             if session.live and session.ready.is_set() and session.portrait is not None:
-                turned |= bool(self._screens.rotate(serial, session.portrait))
+                if self._screens.rotate(serial, session.portrait):
+                    print(f"[device-{serial[-4:]}] screen turned to {'portrait' if session.portrait else 'landscape'}.")
+                    turned = True
         if turned and getattr(self._screens, "rebuild_after_rotate", False):
             self._show(self._shown)
 
