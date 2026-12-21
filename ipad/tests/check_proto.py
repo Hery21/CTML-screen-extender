@@ -84,4 +84,10 @@ with tempfile.TemporaryDirectory() as tmp:
                     os.path.join(HERE, "gesture_test.c"), os.path.join(ROOT, "src", "gesture.c")], check=True)
     run = subprocess.run([exe], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout
+with tempfile.TemporaryDirectory() as tmp:
+    exe = os.path.join(tmp, "screen_test")
+    subprocess.run([os.environ.get("CC", "cc"), "-std=c99", "-Wall", "-Werror", "-o", exe,
+                    os.path.join(HERE, "screen_test.c"), os.path.join(ROOT, "src", "screenstate.c")], check=True)
+    run = subprocess.run([exe], capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout
 print("proto: ok")
