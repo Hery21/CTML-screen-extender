@@ -82,6 +82,13 @@ class MutterPointerTest(unittest.TestCase):
         pointer.handle(MOVE, 5000, -3)
         self.assertEqual(calls, [("NotifyPointerMotionAbsolute", ("/stream/1", 1024.0, 0.0))])
 
+    def test_a_session_that_has_gone_does_not_kill_the_stream(self):
+        def gone(method, args):
+            raise RuntimeError("Object does not exist at path")
+
+        pointer = MutterPointer(gone, "/stream/1", lambda: (1024, 768))
+        pointer.handle(DOWN, 1, 1)  # must not raise: the monitor may be closing while a touch arrives
+
     def test_nothing_before_the_first_frame(self):
         pointer, calls = self.make(size=None)
         pointer.handle(DOWN, 1, 1)
