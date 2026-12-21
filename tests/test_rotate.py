@@ -94,6 +94,8 @@ class FakeScreens:
         return self.portrait_now.get(serial, False)
 
     def rotate(self, serial, portrait):
+        if self.portrait(serial) == portrait:  # like the real ones: already that way round
+            return False
         self.rotated.append((serial, portrait))
         self.portrait_now[serial] = portrait
         return True

@@ -32,6 +32,8 @@ import hashi_stream as stream  # noqa: E402
 import hashi_usbmux as usbmux  # noqa: E402
 from pointer_input import InputReader  # noqa: E402
 
+RESOLUTION = 0x70  # the device's event for "my screen is now this size"
+
 #: Apple Mobile Device Service speaks the usbmux protocol here on Windows.
 WINDOWS_USBMUX_HOST = "127.0.0.1"
 WINDOWS_USBMUX_PORT = 27015
@@ -52,6 +54,7 @@ class M0Host:
         self.keepalive_s = keepalive_s
         self._sock = None
         self._input = InputReader()
+        self.on_resolution = None  # (width, height): the device was turned
         self.device_id: int | None = None
         self.client_dimensions: tuple[int, int] | None = None
         self.diff_jpeg = False
@@ -264,9 +267,12 @@ class M0Host:
         finally:
             settimeout(previous)
         pointer = getattr(self.source, "pointer", None)
-        for event in self._input.feed(data):
-            if pointer is not None:
-                pointer(*event)
+        for code, x, y in self._input.feed(data):
+            if code == RESOLUTION:
+                if self.on_resolution is not None:
+                    self.on_resolution(x, y)
+            elif pointer is not None:
+                pointer(code, x, y)
 
     def close(self) -> None:
         try:

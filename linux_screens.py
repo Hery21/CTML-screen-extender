@@ -19,7 +19,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ven
 #: Sizes offered for every virtual monitor (the first is used until you change it).
 SIZES = [(2048, 1536), (2208, 1244), (3840, 2160), (2560, 1440), (1920, 1080), (1600, 1200),
          (1600, 900), (1280, 960), (1280, 720), (1024, 768), (1024, 576), (960, 540), (854, 480),
-         (1536, 2048), (1244, 2208), (1080, 1920), (900, 1600), (768, 1024), (720, 1280)]
+         (1536, 2048), (1244, 2208), (1080, 1920), (900, 1600), (768, 1024), (720, 1280),
+         (2160, 3840), (1440, 2560), (1200, 1600), (960, 1280), (576, 1024), (540, 960), (480, 854)]
 REFRESH_HZ = 60.0  # the rate a new screen starts at
 #: Every size is offered at each of these, so Settings > Displays lists them as refresh rates.
 REFRESH_RATES = (60.0, 45.0, 30.0)
@@ -99,6 +100,24 @@ class MutterScreens:
 
     def node_id(self, name: str) -> int:
         return self._monitors[name].node_id
+
+    def portrait(self, serial: str) -> bool | None:
+        """Whether this device's monitor is taller than wide; None if it has none."""
+        connector = self._connectors.get(serial)
+        mode = connector and self._display.current(connector)
+        return mode["height"] > mode["width"] if mode else None
+
+    def rotate(self, serial: str, portrait: bool) -> bool:
+        """Swap the monitor's width and height if it is the wrong way round, keeping place and rate."""
+        if self.portrait(serial) in (None, portrait):
+            return False
+        self._remember()
+        saved = layouts.load_layouts()
+        mode = saved[serial]
+        saved[serial] = {**mode, "width": mode["height"], "height": mode["width"]}
+        layouts.save_layouts(saved)
+        self._arrange()
+        return True
 
     def pointer(self, name: str, size) -> MutterPointer:
         monitor = self._monitors[name]

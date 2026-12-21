@@ -17,6 +17,8 @@ class Screens:
             display = display_ctl
         self._display = display
         self._assigned: dict[str, str] = {}  # serial -> monitor name
+        #: a mode change invalidates the capture of that monitor, so the supervisor reopens them
+        self.rebuild_after_rotate = True
 
     def sync(self, serials: list[str]) -> dict[str, str]:
         """Give each serial a monitor, earlier ones first. Returns serial -> monitor name."""
@@ -49,6 +51,24 @@ class Screens:
             display.detach(spare)
         display.save_layouts(layouts)
         return dict(self._assigned)
+
+
+    def portrait(self, serial: str) -> bool | None:
+        mode = serial in self._assigned and self._display.display_mode(self._assigned[serial])
+        return mode["height"] > mode["width"] if mode else None
+
+    def rotate(self, serial: str, portrait: bool) -> bool:
+        """Swap the monitor's width and height if it is the wrong way round."""
+        if self.portrait(serial) in (None, portrait):
+            return False
+        mode = self._display.display_mode(self._assigned[serial])
+        try:
+            self._display.attach(self._assigned[serial],
+                                 {**mode, "width": mode["height"], "height": mode["width"]})
+        except OSError as exc:  # the driver may not offer this size the other way round
+            print(f"could not turn the screen ({exc}).")
+            return False
+        return True
 
 
 class ScreenSlot:
