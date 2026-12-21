@@ -114,6 +114,8 @@ class MutterScreens:
         self._remember()
         saved = layouts.load_layouts()
         mode = saved[serial]
+        if (mode["height"], mode["width"]) not in SIZES:  # no such mode: Mutter would fall back to the default size
+            return False
         saved[serial] = {**mode, "width": mode["height"], "height": mode["width"]}
         layouts.save_layouts(saved)
         self._arrange()
