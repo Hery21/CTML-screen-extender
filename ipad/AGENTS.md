@@ -78,7 +78,9 @@ Without CTML, `tools/mock_agent.py` streams numbered JPEGs to the app and prints
 
 ## Not done or not known
 
-- Touch input: the app sends nothing; CTML ignores device input today (needs host work first).
+- Touch: one finger (tap, drag, hold = right click). No scroll or multi-touch; the Windows side is only
+  tested with mocks. Event codes 5, 6, 10 were seen on the wire by HASHI; 8 and 9 (right button) are
+  inferred and work on Ubuntu.
 - Portrait and rotation: landscape only; the size is reported once per connection.
 - Why drawing the undecoded image is faster than a forced decode (probably iOS's hardware JPEG path).
   Only measured, not confirmed.

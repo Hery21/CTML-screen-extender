@@ -43,3 +43,20 @@ class LayoutTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DataDirTest(unittest.TestCase):
+    def test_an_installed_windows_copy_uses_local_app_data(self):
+        env = {"LOCALAPPDATA": "C:/Users/me/AppData/Local"}
+        self.assertEqual(layouts.data_dir(True, "C:/Program Files/CTML", env, lambda p: False),
+                         os.path.join("C:/Users/me/AppData/Local", "iDeviceScreenExtender"))
+
+    def test_a_source_folder_you_can_write_to_keeps_its_data(self):
+        self.assertEqual(layouts.data_dir(False, "/home/me/CTML", {}, lambda p: True), "/home/me/CTML")
+
+    def test_a_read_only_install_such_as_the_deb_uses_the_state_folder(self):
+        self.assertEqual(layouts.data_dir(False, "/usr/lib/ctml", {"HOME": "/home/me"}, lambda p: False),
+                         "/home/me/.local/state/ctml")
+        self.assertEqual(layouts.data_dir(False, "/usr/lib/ctml",
+                                          {"HOME": "/home/me", "XDG_STATE_HOME": "/s"}, lambda p: False),
+                         "/s/ctml")

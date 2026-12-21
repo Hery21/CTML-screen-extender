@@ -5,6 +5,17 @@
 our own **CTML app**, in [`ipad/`](ipad/README.md). An iPhone has no app of ours yet, so it still
 needs Splashtop's free Wired XDisplay app.
 
+## Download
+
+| For | Get | Install |
+| --- | --- | --- |
+| **Windows 10 / 11** (the PC) | [CTML-Setup.exe](https://github.com/Hery21/CTML-screen-extender/releases/latest/download/CTML-Setup.exe) | Run it and approve the administrator prompt. |
+| **Ubuntu** with GNOME on Wayland (the PC) | [CTML-Ubuntu.deb](https://github.com/Hery21/CTML-screen-extender/releases/latest/download/CTML-Ubuntu.deb) | `sudo apt install ./CTML-Ubuntu.deb`, then start **CTML** from the app menu. |
+| **iPad 3**, jailbroken with AppSync Unified | [CTML.ipa](https://github.com/Hery21/CTML-screen-extender/releases/latest/download/CTML.ipa) | `ideviceinstaller install CTML.ipa` over USB, then open **CTML** on the iPad. |
+
+All files are on the [Releases page](https://github.com/Hery21/CTML-screen-extender/releases/latest). Plug the
+iPad in with a data cable, open the CTML app on it, then start CTML on the PC. More detail for each below.
+
 - **Extends, not mirrors.** Windows gets a real third monitor you can arrange, resize and drag
   windows onto.
 - **Appears only when needed.** The extra screen exists while the device is plugged in with
@@ -12,6 +23,8 @@ needs Splashtop's free Wired XDisplay app.
 - **Several devices at once.** Each iPhone or iPad plugged in gets its own screen.
 - **Smooth pointer.** The pointer is drawn into every frame as it moves (52 to 90 fps in testing),
   instead of waiting for the screen content to change.
+- **Touch and refresh rate.** Tap, drag and hold on the iPad to use the screen. Pick 30, 45 or 60 Hz
+  (Ubuntu) or 30, 60 or 120 Hz (Windows) in the display settings, and CTML follows it.
 - **Lives in the tray.** Grey icon while waiting, colour while extending, red dot on an error.
 
 ## Contents
@@ -91,12 +104,14 @@ Change them in **Settings > System > Display** on the CTML screen, like any moni
 follows a change mid-stream and tells the device the new size. Move the screen anywhere in the
 layout; the pointer stays aligned.
 
-Offered modes, at 60, 90 and 120 Hz:
+Offered modes, at 30, 60 and 120 Hz:
 
 | Shape | Sizes |
 | --- | --- |
-| Landscape | 3840x2160, 2560x1440, **2208x1244** (iPhone native), **2048x1536** (iPad 3 native), 1920x1080, 1600x1200, 1600x900, 1280x960, 1280x720, 1104x622, 1024x768, 1024x576, 960x540, 854x480 |
-| Portrait | 1536x2048 (iPad 3), 1244x2208 (iPhone), 1080x1920, 900x1600, 768x1024, 720x1280, 622x1104, 576x1024, 540x960 |
+| Landscape | **2208x1244** (iPhone native), **2048x1536** (iPad 3 native), 1920x1080, 1600x1200, 1600x900, 1280x960, 1280x720, 1104x622, 1024x768, 1024x576, 960x540 |
+| Portrait | 1536x2048 (iPad 3), 1244x2208 (iPhone), 1200x1600, 1080x1920, 960x1280, 900x1600, 768x1024, 720x1280, 622x1104, 576x1024, 540x960 |
+
+Every landscape size has its portrait twin, so the screen can follow the device when you turn it.
 
 Lower sizes make everything bigger on the device and send less data per frame.
 
@@ -169,10 +184,11 @@ python3 m0_host.py          # the same in a terminal; Ctrl-C stops it
 Each device gets its own screen, so several can be connected at once. Change a screen's
 **resolution** and **position** in **Settings > Displays** like any monitor: the picture follows
 within a couple of seconds, and the size and place are remembered per device. Offered sizes
-(60 Hz): 2048x1536 (the starting size), 2208x1244, 3840x2160, 2560x1440, 1920x1080, 1600x1200,
-1600x900, 1280x960, 1280x720, 1024x768, 1024x576, 960x540, 854x480, and the portrait ones
-1536x2048, 1244x2208, 1080x1920, 900x1600, 768x1024, 720x1280. To change the list, edit `SIZES`
-in `linux_screens.py`.
+(at 60, 45 or 30 Hz): 3840x2160, 2560x1440, 2208x1244, 2048x1536 (the starting size), 1920x1080,
+1600x1200, 1600x900, 1280x960, 1280x720, 1024x768, 1024x576, 960x540, 854x480, and the same 13 turned
+to portrait. GNOME's Settings sorts that dropdown itself, by width and then height, so portrait sizes
+sit between the landscape ones; each entry shows its shape, such as (4:3). Turn the iPad and its
+screen turns with it. To change the list, edit `_OFFERED` in `linux_screens.py`.
 
 ### Linux troubleshooting
 
@@ -299,7 +315,8 @@ which cannot find `pnputil`, and the driver step fails.
 - **Black bars on notched iPhones.** Splashtop's app predates notched phones, so iOS runs it in an
   iPhone 8 Plus-sized 16:9 box (it reports 2208x1244). No resolution can fill the rest of the
   screen; that needs a new iOS app.
-- Touch input from the device is ignored.
+- Touch works with the CTML iPad app only: one finger is the mouse (tap clicks, drag drags, hold
+  right-clicks). No scrolling or multi-touch yet. On Windows it is untested.
 - The pointer is a plain arrow, not the current Windows cursor shape.
 - Full JPEG frames only; the protocol's diff frames are not used.
 - Linux needs GNOME on Wayland. A 2x2 pixel patch sits in the corner of each Linux screen, and the

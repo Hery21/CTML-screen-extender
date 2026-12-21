@@ -125,6 +125,12 @@ class WindowsScreenSource:
         """Size of the frames being sent, i.e. the monitor's current resolution."""
         return self._bg.size if self._bg is not None else None
 
+    def pointer(self, code: int, x: int, y: int) -> None:
+        from display_ctl import display_mode
+        from windows_input import WindowsPointer, desktop_metrics, send_input
+
+        WindowsPointer(lambda: display_mode(self._device), desktop_metrics, send_input).handle(code, x, y)
+
     def refresh_hz(self) -> int | None:
         """The captured monitor's current refresh rate, as set in Windows display settings."""
         from display_ctl import display_mode

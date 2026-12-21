@@ -29,14 +29,21 @@ class Session(threading.Thread):
         self.ready = threading.Event()  # set by the supervisor once the slot has a source
         self.stop = threading.Event()
         self.slot = ScreenSlot()
+        self.portrait: bool | None = None  # how the device is held, once it has said
+
+    def _turned(self, width: int, height: int) -> None:
+        self.portrait = height > width
+        self.changed.set()
 
     def run(self) -> None:
         waiting_shown = False
         while not self.stop.is_set():
             host = self.make_host(self.slot)
             host.label = f"[{self.name}] "
+            host.on_resolution = self._turned
             try:
-                host.connect(serial=self.serial)
+                width, height = host.connect(serial=self.serial)
+                self.portrait = height > width
             except HostError as exc:
                 host.close()
                 if not waiting_shown:
@@ -108,6 +115,18 @@ class Supervisor:
             self._show(wanted)
         elif self._retry_at is not None and self._clock() >= self._retry_at:
             self._show(wanted)
+        self._turn_screens()
+
+    def _turn_screens(self) -> None:
+        """Give each device a screen shaped the way it is held."""
+        turned = False
+        for serial, session in self._sessions.items():
+            if session.live and session.ready.is_set() and session.portrait is not None:
+                if self._screens.rotate(serial, session.portrait):
+                    print(f"[device-{serial[-4:]}] screen turned to {'portrait' if session.portrait else 'landscape'}.")
+                    turned = True
+        if turned and getattr(self._screens, "rebuild_after_rotate", False):
+            self._show(self._shown)
 
     def _retry_later(self) -> None:
         # growing pauses: each attempt blinks the screens that do work

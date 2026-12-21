@@ -16,11 +16,22 @@ import layouts
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "hashi", "python"))
 
-#: Sizes offered for every virtual monitor (the first is used until you change it).
-SIZES = [(2048, 1536), (2208, 1244), (3840, 2160), (2560, 1440), (1920, 1080), (1600, 1200),
-         (1600, 900), (1280, 960), (1280, 720), (1024, 768), (1024, 576), (960, 540), (854, 480),
-         (1536, 2048), (1244, 2208), (1080, 1920), (900, 1600), (768, 1024), (720, 1280)]
-REFRESH_HZ = 60.0
+DEFAULT_SIZE = (2048, 1536)  # a new screen starts here: the iPad 3's own size
+_OFFERED = [(2048, 1536), (2208, 1244), (3840, 2160), (2560, 1440), (1920, 1080), (1600, 1200),
+            (1600, 900), (1280, 960), (1280, 720), (1024, 768), (1024, 576), (960, 540), (854, 480),
+            (1536, 2048), (1244, 2208), (1080, 1920), (900, 1600), (768, 1024), (720, 1280),
+            (2160, 3840), (1440, 2560), (1200, 1600), (960, 1280), (576, 1024), (540, 960), (480, 854)]
+#: Sizes offered for every virtual monitor, in the order Settings > Displays gets them: landscape first,
+#: then portrait, each group largest first (by its long side, then its short side).
+SIZES = sorted(_OFFERED, key=lambda s: (s[1] > s[0], -max(s), -min(s)))
+REFRESH_HZ = 60.0  # the rate a new screen starts at
+#: Every size is offered at each of these, so Settings > Displays lists them as refresh rates.
+REFRESH_RATES = (60.0, 45.0, 30.0)
+
+
+def virtual_modes() -> list[tuple[int, int, float, bool]]:
+    """(width, height, hz, preferred) for every mode of a virtual monitor; only the first is preferred."""
+    return [(w, h, hz, (w, h) == DEFAULT_SIZE and hz == REFRESH_HZ) for w, h in SIZES for hz in REFRESH_RATES]
 
 
 class MutterScreens:
@@ -93,6 +104,30 @@ class MutterScreens:
     def node_id(self, name: str) -> int:
         return self._monitors[name].node_id
 
+    def portrait(self, serial: str) -> bool | None:
+        """Whether this device's monitor is taller than wide; None if it has none."""
+        connector = self._connectors.get(serial)
+        mode = connector and self._display.current(connector)
+        return mode["height"] > mode["width"] if mode else None
+
+    def rotate(self, serial: str, portrait: bool) -> bool:
+        """Swap the monitor's width and height if it is the wrong way round, keeping place and rate."""
+        if self.portrait(serial) in (None, portrait):
+            return False
+        self._remember()
+        saved = layouts.load_layouts()
+        mode = saved[serial]
+        if (mode["height"], mode["width"]) not in SIZES:  # no such mode: Mutter would fall back to the default size
+            return False
+        saved[serial] = {**mode, "width": mode["height"], "height": mode["width"]}
+        layouts.save_layouts(saved)
+        self._arrange()
+        return True
+
+    def pointer(self, name: str, size) -> MutterPointer:
+        monitor = self._monitors[name]
+        return MutterPointer(monitor.pointer_call, monitor.stream_path, size)
+
 
 # -- the real thing: needs GNOME, D-Bus and GStreamer (not covered by the offline tests) --
 
@@ -131,13 +166,14 @@ class VirtualMonitor:
                 GLib.Variant.new_tuple(g.to_glib_variant_dict(g.screen_cast_session_properties(session_id))),
                 0, -1, None).unpack()[0]
             session = proxy(g.SCREEN_CAST_BUS_NAME, cast_path, g.SCREEN_CAST_SESSION_IFACE)
-            modes = [g.virtual_monitor_mode(w, h, REFRESH_HZ, is_preferred=i == 0)
-                     for i, (w, h) in enumerate(SIZES)]
+            modes = [g.virtual_monitor_mode(w, h, hz, is_preferred=preferred)
+                     for w, h, hz, preferred in virtual_modes()]
             props = g.record_virtual_properties(modes, cursor_mode=g.CURSOR_MODE_EMBEDDED)
             stream_path = session.call_sync(
                 "RecordVirtual", GLib.Variant.new_tuple(g.to_glib_variant_dict(props)),
                 0, -1, None).unpack()[0]
             self.stream_path = stream_path
+            self.pointer_call = self._pointer_call
             stream = proxy(g.SCREEN_CAST_BUS_NAME, stream_path, g.SCREEN_CAST_STREAM_IFACE)
             loop, found = GLib.MainLoop(context), []
 
@@ -164,6 +200,13 @@ class VirtualMonitor:
             raise
         finally:
             context.pop_thread_default()
+
+    _SIGNATURES = {"NotifyPointerMotionAbsolute": "(sdd)", "NotifyPointerButton": "(ib)"}
+
+    def _pointer_call(self, method: str, args: tuple) -> None:
+        from gi.repository import GLib
+
+        self._remote.call_sync(method, GLib.Variant(self._SIGNATURES[method], args), 0, -1, None)
 
     def close(self) -> None:
         try:
@@ -254,10 +297,10 @@ class MutterDisplay:
             if connector not in modes:
                 continue
             layout = wanted[connector]
-            size = (layout["width"], layout["height"]) if layout else SIZES[0]
+            size = (layout["width"], layout["height"]) if layout else DEFAULT_SIZE
             offered = [m for m in modes[connector] if (m[1], m[2]) == size]
             if not offered:  # a size that is no longer on the list
-                layout, size = None, SIZES[0]
+                layout, size = None, DEFAULT_SIZE
                 offered = [m for m in modes[connector] if (m[1], m[2]) == size]
             hz = (layout or {}).get("hz") or REFRESH_HZ
             mode = min(offered, key=lambda m: abs(m[3] - hz))[0]
@@ -312,6 +355,31 @@ class RealLayout:
         self._saved = None
 
 
+class MutterPointer:
+    """Injects the device's touches into one virtual monitor through the RemoteDesktop session.
+
+    call(method, args) makes the D-Bus call; size() is the monitor's size in pixels, or None
+    before its first frame.
+    """
+
+    def __init__(self, call, stream_path: str, size) -> None:
+        self._call, self._stream, self._size = call, stream_path, size
+
+    def handle(self, code: int, x: int, y: int) -> None:
+        import hashi_gnome as g
+
+        size = self._size()
+        if size is None:
+            return
+        width, height = size
+        x, y = min(max(x, 0), width), min(max(y, 0), height)  # a drag may stray past the edge
+        try:
+            for step in g.plan_injection(code, x, y, stream_path=self._stream, width=width, height=height):
+                self._call(step.method, step.args)
+        except Exception as exc:  # noqa: BLE001 - e.g. the session is gone while the monitor closes
+            print(f"touch not delivered ({str(exc)[:80]}).")
+
+
 class PipeWireSource:
     """Frames of one virtual monitor as JPEG, at whatever size the monitor currently has."""
 
@@ -321,6 +389,7 @@ class PipeWireSource:
         self._last: bytes | None = None
         self.frame_size: tuple[int, int] | None = None
         self._hz: int | None = None
+        self.input = None  # a MutterPointer, once the owner has one
         self._pipeline = None
         self._start()
 
@@ -345,6 +414,10 @@ class PipeWireSource:
 
     def refresh_hz(self) -> int | None:
         return self._hz
+
+    def pointer(self, code: int, x: int, y: int) -> None:
+        if self.input is not None:
+            self.input.handle(code, x, y)
 
     def next_payload(self) -> bytes:
         from gi.repository import Gst
@@ -390,4 +463,7 @@ class PipeWireSource:
 
 
 def open_sources(screens: MutterScreens, names: list[str], quality: int) -> dict[str, PipeWireSource]:
-    return {name: PipeWireSource(screens.node_id(name), quality) for name in names}
+    sources = {name: PipeWireSource(screens.node_id(name), quality) for name in names}
+    for name, source in sources.items():
+        source.input = screens.pointer(name, lambda source=source: source.frame_size)
+    return sources

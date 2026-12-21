@@ -6,9 +6,18 @@ import json
 import os
 import sys
 
-# Where the log and remembered layout go. An installed (frozen) copy sits in Program Files, read-only.
-DATA_DIR = (os.path.join(os.environ["LOCALAPPDATA"], "iDeviceScreenExtender") if getattr(sys, "frozen", False)
-            else os.path.dirname(os.path.abspath(__file__)))
+def data_dir(frozen: bool, here: str, env, writable=lambda p: os.access(p, os.W_OK)) -> str:
+    """Where the log and remembered layouts go: an installed Windows copy is read-only, and so is the
+    Linux package's folder; a source folder you can write to keeps them next to the code."""
+    if frozen:
+        return os.path.join(env["LOCALAPPDATA"], "iDeviceScreenExtender")
+    if writable(here):
+        return here
+    state = env.get("XDG_STATE_HOME") or os.path.join(env["HOME"], ".local", "state")
+    return os.path.join(state, "ctml")
+
+
+DATA_DIR = data_dir(getattr(sys, "frozen", False), os.path.dirname(os.path.abspath(__file__)), os.environ)
 os.makedirs(DATA_DIR, exist_ok=True)
 _MODE_FILE = os.path.join(DATA_DIR, "vdd_mode.json")
 

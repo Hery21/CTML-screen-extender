@@ -3,6 +3,12 @@
 #import <QuartzCore/QuartzCore.h>
 
 #import "FrameDecoder.h"
+#import "GestureTipView.h"
+#import "IdleView.h"
+#include "gesture.h"
+#include "proto.h"
+#include "screenstate.h"
+#include "touchmap.h"
 
 // The A5X has two cores; two decodes in flight roughly double the frames it can decode per second.
 static const NSUInteger kDecodeWorkers = 2;
@@ -12,7 +18,10 @@ static const uint16_t kXDisplayPort = 6789;
 
 @implementation ScreenViewController {
     UIView* _screen;
-    UILabel* _status;
+    IdleView* _idle;
+    GestureTipView* _tip;
+    BOOL _tipShown; // once per launch
+    xd_screen _state;
     HostListener* _listener;
     dispatch_queue_t _decodeQueue;
     NSData* _pendingFrame; // newest undecoded frame; guarded by @synchronized (self)
@@ -20,15 +29,11 @@ static const uint16_t kXDisplayPort = 6789;
     NSUInteger _nextSeq;
     NSUInteger _newestDecodedSeq; // frames older than this are discarded after decoding
     NSUInteger _workers; // running decode loops, at most kDecodeWorkers
-    // Measurement: filled on the decode queue and main thread, reset once a second.
-    UILabel* _stats;
-    NSUInteger _received; // guarded by @synchronized (self)
-    NSUInteger _shown;
-    double _decodeSeconds;
-    CFTimeInterval _statsStart;
     CGImageRef _readyImage; // newest decoded frame awaiting the main thread; guarded by @synchronized (self)
-    double _readyDecodeSeconds;
     BOOL _commitScheduled;
+    CGSize _imageSize; // pixels of the frame on screen; main thread
+    UITouch* _activeTouch; // the one finger that drives the pointer
+    xd_gesture _gesture;
 }
 
 - (void)loadView
@@ -42,18 +47,9 @@ static const uint16_t kXDisplayPort = 6789;
     _screen.layer.contentsGravity = kCAGravityResizeAspect;
     [root addSubview:_screen];
 
-    _status = [[UILabel alloc] initWithFrame:root.bounds];
-    _status.autoresizingMask = fill;
-    _status.textAlignment = NSTextAlignmentCenter;
-    _status.textColor = [UIColor lightGrayColor];
-    _status.font = [UIFont systemFontOfSize:28];
-    _status.text = @"Waiting for the PC…";
-    [root addSubview:_status];
-
-    _stats = [[UILabel alloc] initWithFrame:CGRectMake(8, 8, 400, 24)];
-    _stats.textColor = [UIColor greenColor];
-    _stats.font = [UIFont fontWithName:@"Menlo" size:14];
-    [root addSubview:_stats];
+    _idle = [[IdleView alloc] initWithFrame:root.bounds];
+    [root addSubview:_idle];
+    xd_screen_init(&_state);
 
     self.view = root;
 }
@@ -61,11 +57,20 @@ static const uint16_t kXDisplayPort = 6789;
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    // Landscape only, so report the screen in pixels with the long side as the width.
-    CGSize points = [UIScreen mainScreen].bounds.size;
+    CGSize points = [UIScreen mainScreen].bounds.size; // follows the way the iPad is held
     CGFloat scale = [UIScreen mainScreen].scale;
-    uint32_t width = (uint32_t)(MAX(points.width, points.height) * scale);
-    uint32_t height = (uint32_t)(MIN(points.width, points.height) * scale);
+    uint32_t width = (uint32_t)(points.width * scale);
+    uint32_t height = (uint32_t)(points.height * scale);
+
+    // Stay awake while open: a sleeping iPad cannot take the PC's connection.
+    [UIApplication sharedApplication].idleTimerDisabled = YES;
+    UIDevice* device = [UIDevice currentDevice];
+    device.batteryMonitoringEnabled = YES; // charging means a cable is in
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(batteryChanged)
+                                                 name:UIDeviceBatteryStateDidChangeNotification
+                                               object:nil];
+    [self batteryChanged];
 
     _decodeQueue = dispatch_queue_create("ctml.screen.decode", DISPATCH_QUEUE_CONCURRENT);
     _listener = [[HostListener alloc] initWithPort:kXDisplayPort width:width height:height];
@@ -80,27 +85,101 @@ static const uint16_t kXDisplayPort = 6789;
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
-    return UIInterfaceOrientationMaskLandscape;
+    return UIInterfaceOrientationMaskAll;
+}
+
+// Turned: tell the PC the new size, so it turns its screen for this iPad too.
+- (void)viewWillTransitionToSize:(CGSize)size
+       withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
+{
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    CGFloat scale = [UIScreen mainScreen].scale;
+    [_listener setWidth:(uint32_t)(size.width * scale) height:(uint32_t)(size.height * scale)];
 }
 
 #pragma mark - HostListenerDelegate (listener thread)
 
+- (void)hostListenerDidListen:(HostListener*)listener
+{
+    dispatch_async(dispatch_get_main_queue(), ^{ [self applyEvent:XD_EV_BOUND]; });
+}
+
+- (void)hostListenerDidFailToListen:(HostListener*)listener
+{
+    dispatch_async(dispatch_get_main_queue(), ^{ [self applyEvent:XD_EV_BIND_FAILED]; });
+}
+
 - (void)hostListenerDidConnect:(HostListener*)listener
 {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [UIApplication sharedApplication].idleTimerDisabled = YES;
-        self->_status.text = @"Connected";
-    });
+    dispatch_async(dispatch_get_main_queue(), ^{ [self applyEvent:XD_EV_CONNECT]; });
 }
 
 - (void)hostListenerDidDisconnect:(HostListener*)listener
 {
     dispatch_async(dispatch_get_main_queue(), ^{
-        [UIApplication sharedApplication].idleTimerDisabled = NO;
         self->_screen.layer.contents = nil;
-        self->_status.text = @"Waiting for the PC…";
-        self->_status.hidden = NO;
+        [self applyEvent:XD_EV_DISCONNECT];
     });
+}
+
+#pragma mark - Screen state (main thread)
+
+static const NSTimeInterval kLostSeconds = 6;
+static const NSTimeInterval kTipSeconds = 7;
+
+- (void)applyEvent:(xd_screen_event_type)event
+{
+    xd_screen_state before = _state.state;
+    if (xd_screen_event(&_state, event) == before)
+        return;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(lostTimeout) object:nil];
+    if (_state.state == XD_SCREEN_STREAMING) {
+        [UIView animateWithDuration:0.3
+            animations:^{ self->_idle.alpha = 0; }
+            completion:^(BOOL done) { self->_idle.hidden = self->_state.state == XD_SCREEN_STREAMING; }];
+        [self showTipOnce];
+        return;
+    }
+    _idle.hidden = NO;
+    _idle.alpha = 1;
+    [_idle showState:_state.state];
+    if (_state.state == XD_SCREEN_LOST)
+        [self performSelector:@selector(lostTimeout) withObject:nil afterDelay:kLostSeconds];
+}
+
+- (void)lostTimeout
+{
+    [self applyEvent:XD_EV_LOST_TIMEOUT];
+}
+
+- (void)batteryChanged
+{
+    UIDeviceBatteryState state = [UIDevice currentDevice].batteryState;
+    [_idle setCablePlugged:state == UIDeviceBatteryStateCharging || state == UIDeviceBatteryStateFull];
+}
+
+- (void)showTipOnce
+{
+    if (_tipShown)
+        return;
+    _tipShown = YES;
+    CGSize view = self.view.bounds.size;
+    CGFloat tipWidth = MIN(760, view.width - 32);
+    _tip = [[GestureTipView alloc]
+        initWithFrame:CGRectMake((view.width - tipWidth) / 2, view.height - 290, tipWidth, 250)];
+    _tip.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin
+        | UIViewAutoresizingFlexibleTopMargin;
+    [self.view addSubview:_tip];
+    [self performSelector:@selector(hideTip) withObject:nil afterDelay:kTipSeconds];
+}
+
+- (void)hideTip
+{
+    GestureTipView* tip = _tip;
+    _tip = nil;
+    [UIView animateWithDuration:0.3
+        animations:^{ tip.alpha = 0; }
+        completion:^(BOOL done) { [tip removeFromSuperview]; }];
 }
 
 // Keep only the newest frame; start the decoder if it is idle.
@@ -110,7 +189,6 @@ static const uint16_t kXDisplayPort = 6789;
     @synchronized(self) {
         _pendingFrame = jpeg;
         _pendingSeq = ++_nextSeq;
-        _received++;
         startDecoder = _workers < kDecodeWorkers;
         if (startDecoder)
             _workers++;
@@ -136,11 +214,9 @@ static const uint16_t kXDisplayPort = 6789;
                     return;
                 }
             }
-            CFTimeInterval began = CACurrentMediaTime();
             CGImageRef image = FrameDecoderCreateImage(jpeg);
             if (!image)
                 continue;
-            double decodeSeconds = CACurrentMediaTime() - began;
             // Hand over without waiting, so the next frame decodes while the main thread commits
             // this one; a frame the main thread has not taken yet is replaced by the newer one.
             BOOL schedule;
@@ -152,7 +228,6 @@ static const uint16_t kXDisplayPort = 6789;
                 _newestDecodedSeq = seq;
                 CGImageRelease(_readyImage);
                 _readyImage = image;
-                _readyDecodeSeconds = decodeSeconds;
                 schedule = !_commitScheduled;
                 _commitScheduled = YES;
             }
@@ -167,39 +242,93 @@ static const uint16_t kXDisplayPort = 6789;
 - (void)commitReadyImage
 {
     CGImageRef image;
-    double decodeSeconds;
     @synchronized(self) {
         image = _readyImage;
-        decodeSeconds = _readyDecodeSeconds;
         _readyImage = NULL;
         _commitScheduled = NO;
     }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _screen.layer.contents = (__bridge id)image;
+    _imageSize = CGSizeMake(CGImageGetWidth(image), CGImageGetHeight(image));
     [CATransaction commit];
-    _status.hidden = YES;
     CGImageRelease(image);
-    [self countShownFrame:decodeSeconds];
+    [self applyEvent:XD_EV_FRAME];
 }
 
-- (void)countShownFrame:(double)decodeSeconds
+#pragma mark - Touch (main thread)
+
+// How long a finger must stay put to count as a right click.
+static const NSTimeInterval kHoldSeconds = 0.5;
+
+// One finger acts as the mouse; xd_gesture decides what it means.
+- (void)sendActions:(const xd_pointer_action*)actions count:(int)count
 {
-    _shown++;
-    _decodeSeconds += decodeSeconds;
-    CFTimeInterval now = CACurrentMediaTime();
-    if (now - _statsStart < 1)
-        return;
-    NSUInteger received;
-    @synchronized(self) {
-        received = _received;
-        _received = 0;
+    for (int i = 0; i < count; i++)
+        [_listener sendPointerEvent:actions[i].event x:actions[i].x y:actions[i].y];
+}
+
+- (void)mapTouch:(UITouch*)touch toX:(int32_t*)x y:(int32_t*)y
+{
+    CGPoint p = [touch locationInView:_screen];
+    CGSize view = _screen.bounds.size;
+    xd_map_touch(view.width, view.height, _imageSize.width, _imageSize.height, p.x, p.y, x, y);
+}
+
+- (void)holdTimerFired
+{
+    xd_pointer_action out[XD_GESTURE_MAX_ACTIONS];
+    [self sendActions:out count:xd_gesture_hold(&_gesture, out)];
+}
+
+- (void)touchesBegan:(NSSet*)touches withEvent:(UIEvent*)event
+{
+    if (_tip) {
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideTip) object:nil];
+        [self hideTip];
     }
-    _stats.text = [NSString stringWithFormat:@"recv %lu  shown %lu  decode %.0f ms", (unsigned long)received,
-                            (unsigned long)_shown, _decodeSeconds / _shown * 1000];
-    _shown = 0;
-    _decodeSeconds = 0;
-    _statsStart = now;
+    if (_activeTouch)
+        return;
+    _activeTouch = [touches anyObject];
+    int32_t x, y;
+    [self mapTouch:_activeTouch toX:&x y:&y];
+    xd_pointer_action out[XD_GESTURE_MAX_ACTIONS];
+    xd_gesture_init(&_gesture);
+    [self sendActions:out count:xd_gesture_begin(&_gesture, x, y, out)];
+    [self performSelector:@selector(holdTimerFired) withObject:nil afterDelay:kHoldSeconds];
+}
+
+- (void)touchesMoved:(NSSet*)touches withEvent:(UIEvent*)event
+{
+    if (![touches containsObject:_activeTouch])
+        return;
+    int32_t x, y;
+    [self mapTouch:_activeTouch toX:&x y:&y];
+    xd_pointer_action out[XD_GESTURE_MAX_ACTIONS];
+    [self sendActions:out count:xd_gesture_move(&_gesture, x, y, out)];
+}
+
+- (void)finishTouch:(NSSet*)touches cancelled:(BOOL)cancelled
+{
+    if (![touches containsObject:_activeTouch])
+        return;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(holdTimerFired) object:nil];
+    int32_t x, y;
+    [self mapTouch:_activeTouch toX:&x y:&y];
+    xd_pointer_action out[XD_GESTURE_MAX_ACTIONS];
+    int n = cancelled ? xd_gesture_cancel(&_gesture, x, y, out) : xd_gesture_end(&_gesture, x, y, out);
+    [self sendActions:out count:n];
+    _activeTouch = nil;
+}
+
+- (void)touchesEnded:(NSSet*)touches withEvent:(UIEvent*)event
+{
+    [self finishTouch:touches cancelled:NO];
+}
+
+- (void)touchesCancelled:(NSSet*)touches withEvent:(UIEvent*)event
+{
+    [self finishTouch:touches cancelled:YES];
 }
 
 @end

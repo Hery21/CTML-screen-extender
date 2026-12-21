@@ -28,6 +28,7 @@ class FakeSession:
         self.serial = serial
         self.live = True
         self.connections = 1
+        self.portrait = None
         self.ready = threading.Event()
         self.stop = threading.Event()
         self.slot = ScreenSlot()
@@ -163,6 +164,7 @@ class SessionTest(unittest.TestCase):
                 if len(connects) == 2:
                     session.stop.set()
                     raise HostError("test over")
+                return (1024, 768)
 
             def run(self, stop=None):
                 raise ConnectionError("app closed")

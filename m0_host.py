@@ -30,6 +30,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "vendor", "hashi", "p
 import hashi_startup as startup  # noqa: E402
 import hashi_stream as stream  # noqa: E402
 import hashi_usbmux as usbmux  # noqa: E402
+from pointer_input import InputReader  # noqa: E402
+
+RESOLUTION = 0x70  # the device's event for "my screen is now this size"
 
 #: Apple Mobile Device Service speaks the usbmux protocol here on Windows.
 WINDOWS_USBMUX_HOST = "127.0.0.1"
@@ -50,6 +53,8 @@ class M0Host:
         self.reconfig = reconfig
         self.keepalive_s = keepalive_s
         self._sock = None
+        self._input = InputReader()
+        self.on_resolution = None  # (width, height): the device was turned
         self.device_id: int | None = None
         self.client_dimensions: tuple[int, int] | None = None
         self.diff_jpeg = False
@@ -200,7 +205,7 @@ class M0Host:
                 sent += 1
                 win_frames += 1
                 win_bytes += len(record)
-            self._discard_inbound()  # M0: no input injection yet
+            self._read_input()
             if now - win_start >= 1.0:
                 dt = now - win_start
                 print(
@@ -247,8 +252,8 @@ class M0Host:
         length, _, _, _ = usbmux.decode_header(header)
         return header + self._recv_exactly(length - usbmux.USBMUX_HEADER_LEN)
 
-    def _discard_inbound(self) -> None:
-        """Read and drop any buffered input (type-7 touch). M0 ignores it."""
+    def _read_input(self) -> None:
+        """Pass the device's pointer events, if any have arrived, to the screen. Never blocks."""
         sock = self._sock
         settimeout = getattr(sock, "settimeout", None)
         if settimeout is None:
@@ -256,11 +261,18 @@ class M0Host:
         previous = sock.gettimeout()
         settimeout(0)
         try:
-            sock.recv(65536)
+            data = sock.recv(65536)
         except (BlockingIOError, TimeoutError):
-            pass
+            data = b""
         finally:
             settimeout(previous)
+        pointer = getattr(self.source, "pointer", None)
+        for code, x, y in self._input.feed(data):
+            if code == RESOLUTION:
+                if self.on_resolution is not None:
+                    self.on_resolution(x, y)
+            elif pointer is not None:
+                pointer(code, x, y)
 
     def close(self) -> None:
         try:

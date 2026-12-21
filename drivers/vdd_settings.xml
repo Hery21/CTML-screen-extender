@@ -20,28 +20,20 @@
     <!-- === RESOLUTION CONFIGURATION === -->
     <global>
         <!-- Global refresh rates - applied to all resolutions -->
+        <g_refresh_rate>30</g_refresh_rate>
         <g_refresh_rate>60</g_refresh_rate>
-        <g_refresh_rate>90</g_refresh_rate>
         <g_refresh_rate>120</g_refresh_rate>
         <!-- Each resolution is offered at every rate here; the driver fails to report the
              monitor at all once resolutions x rates gets too large (measured: 119 failed,
-             70 worked). The device tops out at 120 Hz, so higher rates are left out. -->
+             70 worked), so 3 rates is the most for 22 sizes; every size here has a twin the other way round,
+             so turning a device can swap them. 30 Hz is for slow devices and weak cables,
+             120 Hz for ProMotion screens. -->
     </global>
 
     <resolutions>
         <!-- Lower sizes = bigger UI and less data per frame. Each size is offered at every
              <g_refresh_rate> above. -->
         <!-- Landscape, largest first -->
-        <resolution>
-            <width>3840</width>
-            <height>2160</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
-        <resolution>
-            <width>2560</width>
-            <height>1440</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
         <!-- iPhone native -->
         <resolution>
             <width>2208</width>
@@ -99,11 +91,6 @@
             <height>540</height>
             <refresh_rate>60</refresh_rate>
         </resolution>
-        <resolution>
-            <width>854</width>
-            <height>480</height>
-            <refresh_rate>60</refresh_rate>
-        </resolution>
         <!-- Portrait, largest first -->
         <!-- iPad 3 native (4:3) -->
         <resolution>
@@ -118,8 +105,18 @@
             <refresh_rate>60</refresh_rate>
         </resolution>
         <resolution>
+            <width>1200</width>
+            <height>1600</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
             <width>1080</width>
             <height>1920</height>
+            <refresh_rate>60</refresh_rate>
+        </resolution>
+        <resolution>
+            <width>960</width>
+            <height>1280</height>
             <refresh_rate>60</refresh_rate>
         </resolution>
         <resolution>
