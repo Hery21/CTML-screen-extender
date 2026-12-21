@@ -22,8 +22,9 @@ static void put32(uint8_t* p, uint32_t v, int big)
 
 /* Same rule as the original app: hello -> our size, ready -> ack, anything else
  * (such as the host's 0xFC capability request) -> "unknown", which hosts accept. */
-static int reply_handshake(const xd_io* io, uint32_t code, int big, uint32_t width, uint32_t height)
+static int reply_handshake(const xd_io* io, uint32_t code, int big)
 {
+    uint32_t width = io->width, height = io->height;
     uint32_t ack = code == HS_HELLO ? HS_HELLO_ACK : code == HS_READY ? HS_READY_ACK : HS_UNKNOWN;
     uint8_t r[4 + HANDSHAKE_PAYLOAD] = { big ? T_HANDSHAKE + NET_OFFSET : T_HANDSHAKE };
     r[big ? 3 : 1] = HANDSHAKE_PAYLOAD;
@@ -44,7 +45,7 @@ int xd_send_event(xd_io* io, uint32_t event, int32_t x, int32_t y)
     return io->write_all(io->ctx, r, sizeof r);
 }
 
-int xd_serve(xd_io* io, uint32_t width, uint32_t height, xd_frame_fn on_frame, void* frame_ctx)
+int xd_serve(xd_io* io, xd_frame_fn on_frame, void* frame_ctx)
 {
     static const uint8_t pong[4] = { T_PROBE, 0, 0, 0 };
     uint8_t* buf = NULL;
@@ -73,7 +74,7 @@ int xd_serve(xd_io* io, uint32_t width, uint32_t height, xd_frame_fn on_frame, v
         if (hdr[0] == T_PROBE) /* byte-order probe and keepalive: echo a bare type-4 header */
             err = io->write_all(io->ctx, pong, sizeof pong);
         else if (type == T_HANDSHAKE && len >= 4)
-            err = reply_handshake(io, get32(buf, big), big, width, height);
+            err = reply_handshake(io, get32(buf, big), big);
         else if (type == T_FRAME && len)
             on_frame(frame_ctx, buf, len);
         /* any other record is read and ignored, like the original app */

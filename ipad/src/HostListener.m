@@ -138,14 +138,29 @@ static void OnFrame(void* ctx, const uint8_t* jpeg, size_t n)
     pthread_mutex_init(&connection.writeLock, NULL);
     xd_io io = { .read_exact = FdReadExact, .write_all = FdWriteAll, .ctx = &connection };
     @synchronized(self) {
+        io.width = _width;
+        io.height = _height;
         _io = &io;
     }
-    xd_serve(&io, _width, _height, OnFrame, (__bridge void*)self);
+    xd_serve(&io, OnFrame, (__bridge void*)self);
     @synchronized(self) {
         _io = NULL;
     }
     pthread_mutex_destroy(&connection.writeLock);
     [self.delegate hostListenerDidDisconnect:self];
+}
+
+- (void)setWidth:(uint32_t)width height:(uint32_t)height
+{
+    @synchronized(self) {
+        _width = width;
+        _height = height;
+        if (_io) {
+            _io->width = width;
+            _io->height = height;
+            xd_send_event(_io, XD_RESOLUTION, (int32_t)width, (int32_t)height);
+        }
+    }
 }
 
 - (void)sendPointerEvent:(uint32_t)event x:(int32_t)x y:(int32_t)y

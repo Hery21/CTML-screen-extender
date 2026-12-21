@@ -57,11 +57,10 @@ static const uint16_t kXDisplayPort = 6789;
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    // Landscape only, so report the screen in pixels with the long side as the width.
-    CGSize points = [UIScreen mainScreen].bounds.size;
+    CGSize points = [UIScreen mainScreen].bounds.size; // follows the way the iPad is held
     CGFloat scale = [UIScreen mainScreen].scale;
-    uint32_t width = (uint32_t)(MAX(points.width, points.height) * scale);
-    uint32_t height = (uint32_t)(MIN(points.width, points.height) * scale);
+    uint32_t width = (uint32_t)(points.width * scale);
+    uint32_t height = (uint32_t)(points.height * scale);
 
     // Stay awake while open: a sleeping iPad cannot take the PC's connection.
     [UIApplication sharedApplication].idleTimerDisabled = YES;
@@ -86,7 +85,15 @@ static const uint16_t kXDisplayPort = 6789;
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
-    return UIInterfaceOrientationMaskLandscape;
+    return UIInterfaceOrientationMaskAll;
+}
+
+// Turned: tell the PC the new size, so it turns its screen for this iPad too.
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
+{
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    CGFloat scale = [UIScreen mainScreen].scale;
+    [_listener setWidth:(uint32_t)(size.width * scale) height:(uint32_t)(size.height * scale)];
 }
 
 #pragma mark - HostListenerDelegate (listener thread)
