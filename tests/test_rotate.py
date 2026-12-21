@@ -57,6 +57,13 @@ class MutterRotateTest(unittest.TestCase):
         self.assertTrue(self.s.rotate("a", False))
         self.assertFalse(self.s.portrait("a"))
 
+    def test_a_size_with_no_twin_is_left_as_it_is(self):
+        # turning it would fall back to the default size and lose the place the user gave the screen
+        self.display.monitors["Meta-0"].update(width=1080, height=720)
+        calls = len(self.display.arranged)
+        self.assertFalse(self.s.rotate("a", True))
+        self.assertEqual(len(self.display.arranged), calls)
+
     def test_an_unknown_device_is_left_alone(self):
         self.assertIsNone(self.s.portrait("nobody"))
         self.assertFalse(self.s.rotate("nobody", True))
