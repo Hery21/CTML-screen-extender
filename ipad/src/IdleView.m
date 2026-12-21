@@ -114,7 +114,7 @@ static UIImage* QRCode(NSString* text)
         [step sizeToFit];
         y = CGRectGetMaxY(step.frame) + 18;
     }
-    _help.frame = CGRectMake(x, 520, width, 90);
+    _help.frame = CGRectMake(x, y + 10, width, 90); // below the last step, wherever that ended up
     [_help sizeToFit];
 }
 
@@ -150,7 +150,7 @@ static UIImage* QRCode(NSString* text)
     case XD_SCREEN_PORT_BUSY:
         [_mascot playPrefix:@"mascot-busy" count:1 fps:1 loop:NO pixelScale:3];
         _title.text = @"Another app is using the connection";
-        _subtitle.text = @"Close Splashtop XDisplay, then open CTML again.";
+        _subtitle.text = @"Close the other screen app, then open CTML again.";
         break;
     }
     [self setNeedsLayout];
@@ -178,8 +178,7 @@ static UIImage* QRCode(NSString* text)
 
 - (void)showHelp
 {
-    _help.text = @"Still nothing? Use a data cable, not a charge-only one. Unlock this iPad, and close other "
-                  "screen apps such as XDisplay.";
+    _help.text = @"Still nothing? Use a data cable, not a charge-only one, and unlock this iPad.";
     _help.hidden = NO;
     [self setNeedsLayout];
 }
