@@ -104,12 +104,14 @@ Change them in **Settings > System > Display** on the CTML screen, like any moni
 follows a change mid-stream and tells the device the new size. Move the screen anywhere in the
 layout; the pointer stays aligned.
 
-Offered modes, at 60, 90 and 120 Hz:
+Offered modes, at 30, 60 and 120 Hz:
 
 | Shape | Sizes |
 | --- | --- |
-| Landscape | 3840x2160, 2560x1440, **2208x1244** (iPhone native), **2048x1536** (iPad 3 native), 1920x1080, 1600x1200, 1600x900, 1280x960, 1280x720, 1104x622, 1024x768, 1024x576, 960x540, 854x480 |
-| Portrait | 1536x2048 (iPad 3), 1244x2208 (iPhone), 1080x1920, 900x1600, 768x1024, 720x1280, 622x1104, 576x1024, 540x960 |
+| Landscape | **2208x1244** (iPhone native), **2048x1536** (iPad 3 native), 1920x1080, 1600x1200, 1600x900, 1280x960, 1280x720, 1104x622, 1024x768, 1024x576, 960x540 |
+| Portrait | 1536x2048 (iPad 3), 1244x2208 (iPhone), 1200x1600, 1080x1920, 960x1280, 900x1600, 768x1024, 720x1280, 622x1104, 576x1024, 540x960 |
+
+Every landscape size has its portrait twin, so the screen can follow the device when you turn it.
 
 Lower sizes make everything bigger on the device and send less data per frame.
 
@@ -182,10 +184,10 @@ python3 m0_host.py          # the same in a terminal; Ctrl-C stops it
 Each device gets its own screen, so several can be connected at once. Change a screen's
 **resolution** and **position** in **Settings > Displays** like any monitor: the picture follows
 within a couple of seconds, and the size and place are remembered per device. Offered sizes
-(60 Hz): 2048x1536 (the starting size), 2208x1244, 3840x2160, 2560x1440, 1920x1080, 1600x1200,
-1600x900, 1280x960, 1280x720, 1024x768, 1024x576, 960x540, 854x480, and the portrait ones
-1536x2048, 1244x2208, 1080x1920, 900x1600, 768x1024, 720x1280. To change the list, edit `SIZES`
-in `linux_screens.py`.
+(at 60, 45 or 30 Hz), landscape first and then portrait, largest first: 3840x2160, 2560x1440,
+2208x1244, 2048x1536 (the starting size), 1920x1080, 1600x1200, 1600x900, 1280x960, 1280x720,
+1024x768, 1024x576, 960x540, 854x480, and the same 13 turned to portrait. Turn the iPad and its
+screen turns with it. To change the list, edit `_OFFERED` in `linux_screens.py`.
 
 ### Linux troubleshooting
 
