@@ -89,7 +89,8 @@ static const uint16_t kXDisplayPort = 6789;
 }
 
 // Turned: tell the PC the new size, so it turns its screen for this iPad too.
-- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
+- (void)viewWillTransitionToSize:(CGSize)size
+       withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
 {
     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
     CGFloat scale = [UIScreen mainScreen].scale;
@@ -163,8 +164,11 @@ static const NSTimeInterval kTipSeconds = 7;
         return;
     _tipShown = YES;
     CGSize view = self.view.bounds.size;
+    CGFloat tipWidth = MIN(760, view.width - 32);
     _tip = [[GestureTipView alloc]
-        initWithFrame:CGRectMake((view.width - 760) / 2, view.height - 290, 760, 250)];
+        initWithFrame:CGRectMake((view.width - tipWidth) / 2, view.height - 290, tipWidth, 250)];
+    _tip.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin
+        | UIViewAutoresizingFlexibleTopMargin;
     [self.view addSubview:_tip];
     [self performSelector:@selector(hideTip) withObject:nil afterDelay:kTipSeconds];
 }

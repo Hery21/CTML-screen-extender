@@ -41,6 +41,10 @@ static UIImage* QRCode(NSString* text)
     UILabel* _subtitle;
     NSArray* _steps; // three UILabels
     UILabel* _help;
+    UIImageView* _wordmark;
+    UIImageView* _qr;
+    UILabel* _qrCaption;
+    UILabel* _version;
     BOOL _cablePlugged;
     xd_screen_state _state;
 }
@@ -52,13 +56,12 @@ static UIImage* QRCode(NSString* text)
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 
         NSString* path = [[NSBundle mainBundle] pathForResource:@"wordmark" ofType:@"png" inDirectory:@"art"];
-        UIImageView* wordmark = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:path]];
-        wordmark.layer.magnificationFilter = kCAFilterNearest;
-        wordmark.frame = CGRectMake(48, 36, 612 / 2.0, 116 / 2.0);
-        [self addSubview:wordmark];
+        _wordmark = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:path]];
+        _wordmark.layer.magnificationFilter = kCAFilterNearest;
+        _wordmark.frame = CGRectMake(48, 36, 612 / 2.0, 116 / 2.0);
+        [self addSubview:_wordmark];
 
         _mascot = [SpriteLayer layer];
-        _mascot.position = CGPointMake(260, 380);
         [self.layer addSublayer:_mascot];
 
         _title = Label(40, YES, Plum());
@@ -74,23 +77,20 @@ static UIImage* QRCode(NSString* text)
         for (UIView* v in @[ _title, _subtitle, _help ])
             [self addSubview:v];
 
-        UIImageView* qr = [[UIImageView alloc] initWithImage:QRCode(kDownloadURL)];
-        qr.layer.magnificationFilter = kCAFilterNearest;
-        qr.frame = CGRectMake(48, 588, 128, 128);
-        [self addSubview:qr];
-        UILabel* qrCaption = Label(18, NO, Soft());
-        qrCaption.frame = CGRectMake(192, 596, 420, 112);
-        qrCaption.text
+        _qr = [[UIImageView alloc] initWithImage:QRCode(kDownloadURL)];
+        _qr.layer.magnificationFilter = kCAFilterNearest;
+        [self addSubview:_qr];
+        _qrCaption = Label(18, NO, Soft());
+        _qrCaption.text
             = @"No CTML on your PC yet?\nScan this code, or open\ngithub.com/Hery21/CTML-screen-extender";
-        [self addSubview:qrCaption];
+        [self addSubview:_qrCaption];
 
-        UILabel* version = Label(14, NO, Soft());
-        version.frame = CGRectMake(700, 726, 276, 20);
-        version.textAlignment = NSTextAlignmentRight;
-        version.text =
+        _version = Label(14, NO, Soft());
+        _version.textAlignment = NSTextAlignmentRight;
+        _version.text =
             [NSString stringWithFormat:@"CTML %@",
                       [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"]];
-        [self addSubview:version];
+        [self addSubview:_version];
 
         _state = (xd_screen_state)-1;
         [self showState:XD_SCREEN_WAITING];
@@ -98,17 +98,27 @@ static UIImage* QRCode(NSString* text)
     return self;
 }
 
+// Landscape puts the mascot on the left and the words on the right; portrait stacks them.
 - (void)layoutSubviews
 {
     [super layoutSubviews];
-    CGFloat x = 540, width = self.bounds.size.width - x - 48;
-    _title.frame = CGRectMake(x, 190, width, 100);
+    CGSize size = self.bounds.size;
+    BOOL landscape = size.width > size.height;
+    CGFloat x = landscape ? 540 : 48, width = size.width - x - 48;
+    CGFloat top = landscape ? 190 : 420;
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _mascot.position = landscape ? CGPointMake(260, 380) : CGPointMake(size.width / 2, 290);
+    [CATransaction commit];
+
+    _title.frame = CGRectMake(x, top, width, 100);
     [_title sizeToFit];
-    _title.frame = CGRectMake(x, 190, width, MAX(_title.frame.size.height, 50));
+    _title.frame = CGRectMake(x, top, width, MAX(_title.frame.size.height, 50));
     CGFloat y = CGRectGetMaxY(_title.frame) + 8;
     _subtitle.frame = CGRectMake(x, y, width, 70);
     [_subtitle sizeToFit];
-    y = MAX(CGRectGetMaxY(_subtitle.frame), 300) + 28;
+    y = MAX(CGRectGetMaxY(_subtitle.frame), top + 110) + 28;
     for (UILabel* step in _steps) {
         step.frame = CGRectMake(x, y, width, 60);
         [step sizeToFit];
@@ -116,6 +126,10 @@ static UIImage* QRCode(NSString* text)
     }
     _help.frame = CGRectMake(x, y + 10, width, 90); // below the last step, wherever that ended up
     [_help sizeToFit];
+
+    _qr.frame = CGRectMake(48, size.height - 180, 128, 128);
+    _qrCaption.frame = CGRectMake(192, size.height - 172, size.width - 240, 112);
+    _version.frame = CGRectMake(size.width - 324, size.height - 42, 276, 20);
 }
 
 - (void)showState:(xd_screen_state)state
