@@ -16,11 +16,14 @@ import layouts
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "hashi", "python"))
 
-#: Sizes offered for every virtual monitor (the first is used until you change it).
-SIZES = [(2048, 1536), (2208, 1244), (3840, 2160), (2560, 1440), (1920, 1080), (1600, 1200),
-         (1600, 900), (1280, 960), (1280, 720), (1024, 768), (1024, 576), (960, 540), (854, 480),
-         (1536, 2048), (1244, 2208), (1080, 1920), (900, 1600), (768, 1024), (720, 1280),
-         (2160, 3840), (1440, 2560), (1200, 1600), (960, 1280), (576, 1024), (540, 960), (480, 854)]
+DEFAULT_SIZE = (2048, 1536)  # a new screen starts here: the iPad 3's own size
+_OFFERED = [(2048, 1536), (2208, 1244), (3840, 2160), (2560, 1440), (1920, 1080), (1600, 1200),
+            (1600, 900), (1280, 960), (1280, 720), (1024, 768), (1024, 576), (960, 540), (854, 480),
+            (1536, 2048), (1244, 2208), (1080, 1920), (900, 1600), (768, 1024), (720, 1280),
+            (2160, 3840), (1440, 2560), (1200, 1600), (960, 1280), (576, 1024), (540, 960), (480, 854)]
+#: Sizes offered for every virtual monitor, in the order Settings > Displays gets them: landscape first,
+#: then portrait, each group largest first (by its long side, then its short side).
+SIZES = sorted(_OFFERED, key=lambda s: (s[1] > s[0], -max(s), -min(s)))
 REFRESH_HZ = 60.0  # the rate a new screen starts at
 #: Every size is offered at each of these, so Settings > Displays lists them as refresh rates.
 REFRESH_RATES = (60.0, 45.0, 30.0)
@@ -28,7 +31,7 @@ REFRESH_RATES = (60.0, 45.0, 30.0)
 
 def virtual_modes() -> list[tuple[int, int, float, bool]]:
     """(width, height, hz, preferred) for every mode of a virtual monitor; only the first is preferred."""
-    return [(w, h, hz, (w, h) == SIZES[0] and hz == REFRESH_HZ) for w, h in SIZES for hz in REFRESH_RATES]
+    return [(w, h, hz, (w, h) == DEFAULT_SIZE and hz == REFRESH_HZ) for w, h in SIZES for hz in REFRESH_RATES]
 
 
 class MutterScreens:
@@ -294,10 +297,10 @@ class MutterDisplay:
             if connector not in modes:
                 continue
             layout = wanted[connector]
-            size = (layout["width"], layout["height"]) if layout else SIZES[0]
+            size = (layout["width"], layout["height"]) if layout else DEFAULT_SIZE
             offered = [m for m in modes[connector] if (m[1], m[2]) == size]
             if not offered:  # a size that is no longer on the list
-                layout, size = None, SIZES[0]
+                layout, size = None, DEFAULT_SIZE
                 offered = [m for m in modes[connector] if (m[1], m[2]) == size]
             hz = (layout or {}).get("hz") or REFRESH_HZ
             mode = min(offered, key=lambda m: abs(m[3] - hz))[0]
