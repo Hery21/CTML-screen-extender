@@ -16,9 +16,20 @@ class LinuxRatesTest(unittest.TestCase):
             self.assertEqual(sorted(hz for w, h, hz, _ in modes if (w, h) == size),
                              sorted(linux_screens.REFRESH_RATES))
 
-    def test_the_default_is_the_first_size_at_60(self):
+    def test_the_default_is_the_ipad_size_at_60(self):
         preferred = [m[:3] for m in linux_screens.virtual_modes() if m[3]]
-        self.assertEqual(preferred, [(*linux_screens.SIZES[0], 60.0)])
+        self.assertEqual(preferred, [(*linux_screens.DEFAULT_SIZE, 60.0)])
+        self.assertIn(linux_screens.DEFAULT_SIZE, linux_screens.SIZES)
+
+    def test_sizes_run_landscape_then_portrait_largest_first(self):
+        sizes = linux_screens.SIZES
+        landscape = [s for s in sizes if s[0] > s[1]]
+        portrait = [s for s in sizes if s[1] > s[0]]
+        self.assertEqual(sizes, landscape + portrait)  # all landscape first
+        for group, long_side in ((landscape, 0), (portrait, 1)):
+            short_side = 1 - long_side
+            keys = [(-s[long_side], -s[short_side]) for s in group]
+            self.assertEqual(keys, sorted(keys))
 
     def test_30_45_and_60_are_offered(self):
         self.assertEqual(sorted(linux_screens.REFRESH_RATES), [30.0, 45.0, 60.0])
