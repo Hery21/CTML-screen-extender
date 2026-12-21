@@ -184,9 +184,10 @@ python3 m0_host.py          # the same in a terminal; Ctrl-C stops it
 Each device gets its own screen, so several can be connected at once. Change a screen's
 **resolution** and **position** in **Settings > Displays** like any monitor: the picture follows
 within a couple of seconds, and the size and place are remembered per device. Offered sizes
-(at 60, 45 or 30 Hz), landscape first and then portrait, largest first: 3840x2160, 2560x1440,
-2208x1244, 2048x1536 (the starting size), 1920x1080, 1600x1200, 1600x900, 1280x960, 1280x720,
-1024x768, 1024x576, 960x540, 854x480, and the same 13 turned to portrait. Turn the iPad and its
+(at 60, 45 or 30 Hz): 3840x2160, 2560x1440, 2208x1244, 2048x1536 (the starting size), 1920x1080,
+1600x1200, 1600x900, 1280x960, 1280x720, 1024x768, 1024x576, 960x540, 854x480, and the same 13 turned
+to portrait. GNOME's Settings sorts that dropdown itself, by width and then height, so portrait sizes
+sit between the landscape ones; each entry shows its shape, such as (4:3). Turn the iPad and its
 screen turns with it. To change the list, edit `_OFFERED` in `linux_screens.py`.
 
 ### Linux troubleshooting
