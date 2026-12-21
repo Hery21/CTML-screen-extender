@@ -18,7 +18,7 @@ PLUM, CREAM, LAV, TEAL, ORANGE = (0x3A, 0x2A, 0x48), (0xE8, 0xD0, 0xB0), (0xB8, 
 PALETTE = [PLUM, CREAM, LAV, TEAL, ORANGE]
 
 # (x0, x1, y0, y1, frames, name): the inside of each row's box on sheet-all, cut into equal cells.
-MASCOT = [(13, 1523, 12, 134, 4, "idle"), (13, 1523, 157, 271, 6, "plug"), (13, 522, 295, 444, 2, "ok"),
+MASCOT = [(13, 1523, 157, 271, 6, "plug"), (13, 522, 295, 444, 2, "ok"),
           (553, 1122, 295, 444, 2, "lost"), (1156, 1522, 295, 444, 1, "busy")]
 # the gesture sheet is 4 columns by 3 rows
 GESTURES = ["tap", "drag", "hold"]
@@ -88,8 +88,24 @@ def save(img, name):
     img.save(os.path.join(OUT, name + ".png"))
 
 
-def mascot_frames(sheet_all):
-    frames = []  # (name, snapped cell)
+# The idle strip was redrawn so that both faces look together; it is drawn about 2.3x larger than the
+# rest of the sheet, so it is scaled down to match.
+IDLE_CELLS = [(0, 385), (385, 770), (770, 1155), (1155, 1536)]  # x ranges of its 4 frames
+IDLE_Y = (340, 700)
+IDLE_SCALE = 0.44
+
+
+def idle_frames(sheet_idle):
+    frames = []
+    for i, (x0, x1) in enumerate(IDLE_CELLS):
+        cell = sheet_idle.crop((x0, IDLE_Y[0], x1, IDLE_Y[1]))
+        cell = cell.resize((round(cell.width * IDLE_SCALE), round(cell.height * IDLE_SCALE)), Image.BOX)
+        frames.append((f"mascot-idle-{i}", snap(cell)))
+    return frames
+
+
+def mascot_frames(sheet_all, sheet_idle):
+    frames = idle_frames(sheet_idle)  # (name, snapped cell)
     for x0, x1, y0, y1, count, name in MASCOT:
         width = (x1 - x0) / count
         for i in range(count):
@@ -123,7 +139,7 @@ def gesture_frames(sheet_g):
 
 if __name__ == "__main__":
     all_sheet = sheet("sheet-all.webp")
-    print("mascot canvas", mascot_frames(all_sheet))
+    print("mascot canvas", mascot_frames(all_sheet, sheet("sheet-idle.webp")))
     gesture_frames(sheet("sheet-gestures.webp"))
     save(snap(all_sheet.crop(WORDMARK)), "wordmark")
     for n in sorted(os.listdir(OUT)):
