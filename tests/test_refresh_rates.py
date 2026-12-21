@@ -43,6 +43,13 @@ class WindowsDriverRatesTest(unittest.TestCase):
         rates = [int(r.text) for r in self.root.iter("g_refresh_rate")]
         self.assertEqual(rates, [30, 60, 120])
 
+    def test_every_landscape_size_has_its_portrait_twin(self):
+        # otherwise turning the iPad on such a size could not turn its screen
+        sizes = [(int(r.find("width").text), int(r.find("height").text)) for r in self.root.iter("resolution")]
+        for w, h in sizes:
+            if w > h:
+                self.assertIn((h, w), sizes, f"{w}x{h} has no portrait twin")
+
     def test_the_driver_is_not_given_more_modes_than_it_can_report(self):
         # Measured: 70 modes (sizes x rates) worked, 119 made the monitor disappear.
         sizes = len(list(self.root.iter("resolution")))
