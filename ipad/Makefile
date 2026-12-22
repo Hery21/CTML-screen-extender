@@ -1,5 +1,11 @@
+# `make IPHONE=1` builds the 64-bit iPhone version (see build-ipa.sh --iphone).
+ifeq ($(IPHONE),1)
+TARGET := iphone:clang:16.5:14.0
+ARCHS := arm64
+else
 TARGET := iphone:clang:9.3:9.0
 ARCHS := armv7
+endif
 
 include $(THEOS)/makefiles/common.mk
 

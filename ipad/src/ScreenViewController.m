@@ -78,6 +78,12 @@ static const uint16_t kXDisplayPort = 6789;
     [_listener start];
 }
 
+// iPhones with a home indicator: keep it out of the picture.
+- (BOOL)prefersHomeIndicatorAutoHidden
+{
+    return YES;
+}
+
 - (BOOL)prefersStatusBarHidden
 {
     return YES;
