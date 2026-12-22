@@ -164,11 +164,10 @@ static const NSTimeInterval kTipSeconds = 7;
         return;
     _tipShown = YES;
     CGSize view = self.view.bounds.size;
-    CGFloat tipWidth = MIN(760, view.width - 32);
-    _tip = [[GestureTipView alloc]
-        initWithFrame:CGRectMake((view.width - tipWidth) / 2, view.height - 290, tipWidth, 250)];
-    _tip.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin
-        | UIViewAutoresizingFlexibleTopMargin;
+    CGFloat scale = MIN(1, (view.width - 32) / 760); // smaller on a phone
+    _tip = [[GestureTipView alloc] initWithFrame:CGRectMake(0, 0, 760, 250)];
+    _tip.transform = CGAffineTransformMakeScale(scale, scale);
+    _tip.center = CGPointMake(view.width / 2, view.height - 40 - 125 * scale);
     [self.view addSubview:_tip];
     [self performSelector:@selector(hideTip) withObject:nil afterDelay:kTipSeconds];
 }
