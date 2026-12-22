@@ -90,4 +90,5 @@ with tempfile.TemporaryDirectory() as tmp:
                     os.path.join(HERE, "screen_test.c"), os.path.join(ROOT, "src", "screenstate.c")], check=True)
     run = subprocess.run([exe], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout
+subprocess.run([sys.executable, os.path.join(HERE, "check_iphone_plist.py")], check=True)
 print("proto: ok")
