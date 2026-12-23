@@ -41,6 +41,7 @@ static UIImage* QRCode(NSString* text)
     UILabel* _subtitle;
     NSArray* _steps; // three UILabels
     UILabel* _help;
+    UIView* _canvas; // laid out at the iPad's size, then scaled to fit smaller screens such as an iPhone
     UIImageView* _wordmark;
     UIImageView* _qr;
     UILabel* _qrCaption;
@@ -54,15 +55,17 @@ static UIImage* QRCode(NSString* text)
     if ((self = [super initWithFrame:frame])) {
         self.backgroundColor = [UIColor colorWithRed:0.933 green:0.910 blue:0.980 alpha:1];
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _canvas = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 1024, 768)];
+        [self addSubview:_canvas];
 
         NSString* path = [[NSBundle mainBundle] pathForResource:@"wordmark" ofType:@"png" inDirectory:@"art"];
         _wordmark = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:path]];
         _wordmark.layer.magnificationFilter = kCAFilterNearest;
         _wordmark.frame = CGRectMake(48, 36, 612 / 2.0, 116 / 2.0);
-        [self addSubview:_wordmark];
+        [_canvas addSubview:_wordmark];
 
         _mascot = [SpriteLayer layer];
-        [self.layer addSublayer:_mascot];
+        [_canvas.layer addSublayer:_mascot];
 
         _title = Label(40, YES, Plum());
         _subtitle = Label(24, NO, Soft());
@@ -71,26 +74,26 @@ static UIImage* QRCode(NSString* text)
         for (int i = 0; i < 3; i++) {
             UILabel* step = Label(24, NO, Plum());
             [steps addObject:step];
-            [self addSubview:step];
+            [_canvas addSubview:step];
         }
         _steps = steps;
         for (UIView* v in @[ _title, _subtitle, _help ])
-            [self addSubview:v];
+            [_canvas addSubview:v];
 
         _qr = [[UIImageView alloc] initWithImage:QRCode(kDownloadURL)];
         _qr.layer.magnificationFilter = kCAFilterNearest;
-        [self addSubview:_qr];
+        [_canvas addSubview:_qr];
         _qrCaption = Label(18, NO, Soft());
         _qrCaption.text
             = @"No CTML on your PC yet?\nScan this code, or open\ngithub.com/Hery21/CTML-screen-extender";
-        [self addSubview:_qrCaption];
+        [_canvas addSubview:_qrCaption];
 
         _version = Label(14, NO, Soft());
         _version.textAlignment = NSTextAlignmentRight;
         _version.text =
             [NSString stringWithFormat:@"CTML %@",
                       [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"]];
-        [self addSubview:_version];
+        [_canvas addSubview:_version];
 
         _state = (xd_screen_state)-1;
         [self showState:XD_SCREEN_WAITING];
@@ -102,8 +105,14 @@ static UIImage* QRCode(NSString* text)
 - (void)layoutSubviews
 {
     [super layoutSubviews];
-    CGSize size = self.bounds.size;
-    BOOL landscape = size.width > size.height;
+    CGSize screen = self.bounds.size;
+    BOOL landscape = screen.width > screen.height;
+    CGSize size = landscape ? CGSizeMake(1024, 768) : CGSizeMake(768, 1024); // the canvas
+    CGFloat scale = MIN(1, MIN(screen.width / size.width, screen.height / size.height));
+    _canvas.transform = CGAffineTransformIdentity;
+    _canvas.bounds = CGRectMake(0, 0, size.width, size.height);
+    _canvas.center = CGPointMake(screen.width / 2, screen.height / 2);
+    _canvas.transform = CGAffineTransformMakeScale(scale, scale);
     CGFloat x = landscape ? 540 : 48, width = size.width - x - 48;
     CGFloat top = landscape ? 190 : 420;
 
